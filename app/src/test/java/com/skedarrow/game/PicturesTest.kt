@@ -10,10 +10,10 @@ class PicturesTest {
     private val boards = Pictures.ALL.indices.map { LevelGenerator.generate(Modes.pictureBoard(it)) }
 
     @Test
-    fun thereAreThirtyDifferentPicturesOnFullPages() {
-        assertEquals(30, Pictures.ALL.size)
-        assertEquals(30, Pictures.ALL.map { it.name }.toSet().size)
-        for (group in PictureGroup.entries) assertTrue("$group", Pictures.page(group).size in 7..9)
+    fun thereAre200DifferentPictures() {
+        assertEquals(200, Pictures.ALL.size)
+        assertEquals(200, Pictures.ALL.map { it.name }.toSet().size)
+        assertEquals(200, Pictures.ALL.map { p -> List(p.cols * p.rows) { p.color(it % p.cols, it / p.cols) } to p.cols }.toSet().size)
         for (p in Pictures.ALL) assertTrue("${p.name} ${p.cols}x${p.rows}", p.cols in 9..15 && p.rows in 9..17 && p.size >= 70)
     }
 
@@ -56,11 +56,31 @@ class PicturesTest {
         assertEquals(code(boards[4]), code(LevelGenerator.generate(Modes.pictureBoard(4))))
     }
 
+    /** The stars and saved boards of 5.3.0 use the place of a picture in the list. */
     @Test
-    fun theNextPictureIsAnOpenOneFromTheSamePage() {
-        assertEquals(1, Pictures.next(0) { it == 0 })
-        assertEquals("wraps around on its page", 0, Pictures.next(7) { it != 0 && it < 8 })
-        assertEquals("then another page", 8, Pictures.next(7) { it < 8 })
+    fun theFirstThirtyBoardsAreThoseOf530() {
+        val code = boards.take(30).joinToString("|") { b -> b.arrows().joinToString { "${it.x},${it.y},${it.dir},${it.plane}" } }
+        assertEquals(1462556635, code.hashCode())
+    }
+
+    @Test
+    fun theAlbumHasEveryPictureOnce() {
+        val pages = List(Pictures.PAGES) { Pictures.page(it) }
+        assertEquals(23, pages.size)
+        assertEquals(Pictures.ALL.indices.toList(), pages.flatten().sorted())
+        assertTrue(pages.dropLast(1).all { it.size == Pictures.PER_PAGE })
+        pages.forEachIndexed { i, page -> for (n in page) assertEquals(i, Pictures.pageOf(n)) }
+        assertEquals(1, Pictures.number(Pictures.ORDER[0]))
+        // The new pictures are grouped by type in the list, but not in the album.
+        assertTrue(pages.all { page -> page.count { it < 30 } <= 4 })
+    }
+
+    @Test
+    fun theNextPictureFollowsTheAlbum() {
+        val order = Pictures.ORDER
+        assertEquals(order[1], Pictures.next(order[0]) { it == order[0] })
+        assertEquals("skips cleared ones", order[4], Pictures.next(order[0]) { it in order.take(4) })
+        assertEquals("starts again after the last page", order[0], Pictures.next(order.last()) { it == order.last() })
         assertEquals(-1, Pictures.next(3) { true })
     }
 

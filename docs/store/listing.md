@@ -27,8 +27,8 @@ From quick Easy boards to Super Extreme ones, packed with blocks and planes and 
 A NEW PUZZLE EVERY DAY
 Play the daily puzzle and build your streak. Missed one? Pick any date in the calendar, back to the start of the month in which you installed the game. Each one you clear gives a point. Clear 10, 20 or all puzzles of a month to win a bronze, silver or gold trophy.
 
-UNCOVER 30 PICTURES
-Fruits, animals, vehicles and more. Clear the pieces to reveal the picture and fill your album.
+UNCOVER 200 PICTURES
+A parrot, a pirate or a pizza? Clear the pieces to reveal the hidden picture and fill your album.
 
 RACE THE CLOCK
 Timer gives you one board and a time that follows your own pace.

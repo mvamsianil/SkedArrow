@@ -285,6 +285,8 @@ class GameView(context: Context) : View(context) {
     private var heartEarned = false
     /** The open popup of a mode, if any. */
     private var setup: Setup? = null
+    /** The picture that was opened last, or -1. The album opens on its page. */
+    private var lastPicture = prefs.getInt("last_picture", -1).takeIf { it in Pictures.ALL.indices } ?: -1
     /** True if the last win added a picture to the album. */
     private var pictureAdded = false
     /** Time allowed for the board in Timer, and what wrong taps have cost so far, in ms. */
@@ -434,7 +436,7 @@ class GameView(context: Context) : View(context) {
     /** The screen that Back in the calendar goes to. */
     private var calendarFrom = State.MENU
     private var trophyYear = month.year
-    private var albumPage = PictureGroup.FRUIT
+    private var albumPage = 0
     private val prevMonthBtn = RectF()
     private val nextMonthBtn = RectF()
     private val todayBtn = RectF()
@@ -722,6 +724,10 @@ class GameView(context: Context) : View(context) {
 
     /** Continues level [n] if it was left halfway, or starts it. */
     private fun openLevel(n: Int) {
+        if (Modes.isPicture(n)) {
+            lastPicture = Modes.picture(n)
+            prefs.edit().putInt("last_picture", lastPicture).apply()
+        }
         val saved = prefs.getString(SAVED_LEVEL + n, null)?.let { SavedGame.decode(it, MAX_HEARTS) }
         if (saved == null || saved.level != n) { startLevel(n); return }
         resume(saved, paused = false)
@@ -888,9 +894,11 @@ class GameView(context: Context) : View(context) {
         return "$limit for $pieces pieces" + if (paces(timerTier).size < Countdown.WINS) "" else "  ·  your pace"
     }
 
-    /** Opens the album, on the page of the picture that was played. */
+    /** Opens the album, on the page of the last picture that was played. */
     private fun openAlbum() {
-        if (isPicture) albumPage = picture().group
+        // A board that was restored at the start wasn't opened with openLevel.
+        if (isPicture) lastPicture = Modes.picture(level)
+        albumPage = if (lastPicture < 0) 0 else Pictures.pageOf(lastPicture)
         setup = null
         state = State.ALBUM
     }
@@ -898,9 +906,10 @@ class GameView(context: Context) : View(context) {
     private fun picture() = Pictures.ALL[Modes.picture(level)]
 
     private fun turnAlbum(by: Int) {
-        albumPage = PictureGroup.entries.getOrNull(albumPage.ordinal + by) ?: return
+        if (albumPage + by !in 0 until Pictures.PAGES) return
+        albumPage += by
         sfx.click()
-        announce(albumPage.label)
+        announce(albumPageLabel())
     }
 
     /** Where the picture at place [i] of an album page is. */
@@ -911,6 +920,8 @@ class GameView(context: Context) : View(context) {
         val y = shelf.top + h * (i / 3)
         return RectF(x + dp(4f), y + dp(4f), x + w - dp(4f), y + h - dp(4f))
     }
+
+    private fun albumPageLabel() = "Page ${albumPage + 1} of ${Pictures.PAGES}"
 
     private fun albumLabel() = "${pictureStars.count { it > 0 }} of ${Pictures.ALL.size} pictures"
 
@@ -1891,7 +1902,7 @@ class GameView(context: Context) : View(context) {
     private fun statusLabel(): String {
         val b = board ?: return ""
         val lives = if (isZen) "" else if (isTimer) "${spokenTime(remaining())} left on the clock. " else "${heartsLabel()}. "
-        return "${levelName()}, ${tierLabel()}. ${arrowsLeft(b)}. $lives" +
+        return "${levelName()}${if (isPicture) "" else ", ${tierLabel()}"}. ${arrowsLeft(b)}. $lives" +
             "Board has ${b.rows} rows and ${b.cols} columns. ${spokenTimes()}"
     }
 
@@ -1901,14 +1912,14 @@ class GameView(context: Context) : View(context) {
         isStrict -> "Strict"
         isTimer -> "Timer"
         // The name stays a surprise until the picture has been cleared.
-        isPicture -> if (pictureStars[Modes.picture(level)] > 0) picture().name else "Picture"
+        isPicture -> if (pictureStars[Modes.picture(level)] > 0) picture().name else "Picture ${Pictures.number(Modes.picture(level))}"
         else -> "Level $level"
     }
 
-    /** The difficulty, the page of a picture, or the size in Zen, where nothing is meant to sound hard. */
+    /** The difficulty, or the size in Zen, where nothing is meant to sound hard. Pictures have none. */
     private fun tierLabel() = when {
         isZen -> Modes.size(level).label
-        isPicture -> picture().group.label
+        isPicture -> ""
         else -> Tier.of(level).label
     }
 
@@ -2113,16 +2124,17 @@ class GameView(context: Context) : View(context) {
         if (state == State.ALBUM) {
             items += A11yItem(MENU_ID, "Back", menuBtn)
             items += A11yItem(
-                STATUS_ID, "Pictures, ${albumPage.label}. ${albumLabel()}",
+                STATUS_ID, "Pictures. ${albumPageLabel()}. ${albumLabel()}",
                 RectF(menuBtn.right + dp(8f), menuBtn.top, w - dp(8f), menuBtn.bottom), clickable = false
             )
-            items += A11yItem(PREV_PAGE_ID, "Previous page", prevMonthBtn, enabled = albumPage.ordinal > 0)
-            items += A11yItem(NEXT_PAGE_ID, "Next page", nextMonthBtn, enabled = albumPage.ordinal < PictureGroup.entries.size - 1)
+            items += A11yItem(PREV_PAGE_ID, "Previous page", prevMonthBtn, enabled = albumPage > 0)
+            items += A11yItem(NEXT_PAGE_ID, "Next page", nextMonthBtn, enabled = albumPage < Pictures.PAGES - 1)
             Pictures.page(albumPage).forEachIndexed { i, n ->
+                val name = "Picture ${Pictures.number(n)}"
                 val label = when {
                     pictureStars[n] > 0 -> "${Pictures.ALL[n].name}, ${pictureStars[n]} of 3 stars"
-                    inProgress(Modes.pictureBoard(n)) -> "Picture ${i + 1}, in progress"
-                    else -> "Picture ${i + 1}, not cleared"
+                    inProgress(Modes.pictureBoard(n)) -> "$name, in progress"
+                    else -> "$name, not cleared"
                 }
                 items += A11yItem(PICTURE_ID + n, label, albumRect(i))
             }
@@ -2680,10 +2692,10 @@ class GameView(context: Context) : View(context) {
         drawListHeader(c, "MODES", "Another way to play")
 
         drawMode(c, 0, "PICTURES", albumLabel()) { x, y ->
-            // The last picture that was cleared, or the first one as a shadow
-            val last = pictureStars.indexOfLast { it > 0 }
+            // The last picture that was played if it's cleared, another cleared one, or the first one as a shadow
+            val last = if (lastPicture >= 0 && pictureStars[lastPicture] > 0) lastPicture else pictureStars.indexOfLast { it > 0 }
             tmpRect.set(x - dp(22f), y - dp(24f), x + dp(22f), y + dp(24f))
-            drawPicture(c, max(last, 0), tmpRect, shadow = last < 0)
+            drawPicture(c, if (last < 0) Pictures.ORDER[0] else last, tmpRect, shadow = last < 0)
         }
         drawMode(c, 1, "ZEN", ZEN_DETAIL) { x, y ->
             stroke.color = theme.accent
@@ -2786,12 +2798,12 @@ class GameView(context: Context) : View(context) {
     /** One page of pictures. The ones that aren't cleared yet are shadows. */
     private fun drawAlbum(c: Canvas) {
         drawListHeader(c, "PICTURES", albumLabel())
-        drawChevron(c, prevMonthBtn.centerX(), prevMonthBtn.centerY(), -1, albumPage.ordinal > 0)
-        drawChevron(c, nextMonthBtn.centerX(), nextMonthBtn.centerY(), 1, albumPage.ordinal < PictureGroup.entries.size - 1)
+        drawChevron(c, prevMonthBtn.centerX(), prevMonthBtn.centerY(), -1, albumPage > 0)
+        drawChevron(c, nextMonthBtn.centerX(), nextMonthBtn.centerY(), 1, albumPage < Pictures.PAGES - 1)
         val page = Pictures.page(albumPage)
         text.color = theme.text
         text.textSize = dp(18f)
-        drawCentered(c, albumPage.label, width / 2f, prevMonthBtn.centerY() - dp(9f))
+        drawCentered(c, albumPageLabel(), width / 2f, prevMonthBtn.centerY() - dp(9f))
         text.color = theme.muted
         text.textSize = dp(13f)
         drawCentered(c, "${page.count { pictureStars[it] > 0 }} of ${page.size}", width / 2f, prevMonthBtn.centerY() + dp(13f))
@@ -3005,14 +3017,14 @@ class GameView(context: Context) : View(context) {
         text.color = theme.muted
         text.textSize = dp(13f)
         // Draw "N left · " in grey and the difficulty in its own colour, centred together.
-        val sub = "${arrowsLeft(b)}  ·  "
+        val sub = arrowsLeft(b) + if (isPicture) "" else "  ·  "
         val full = sub + tierLabel()
         fitText(full, hudWidth)
         val startX = w / 2f - text.measureText(full) / 2f
         text.textAlign = Paint.Align.LEFT
         val baseY = menuBtn.centerY() + dp(16f) - (text.ascent() + text.descent()) / 2f
         c.drawText(sub, startX, baseY, text)
-        text.color = if (isPicture) theme.accentText else tierColor(tier)
+        text.color = tierColor(tier)
         c.drawText(tierLabel(), startX + text.measureText(sub), baseY, text)
         text.textAlign = Paint.Align.CENTER
 

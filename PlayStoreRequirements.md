@@ -14,14 +14,15 @@ Saved on 2026-12-25. The Play Console account is planned for **15 to 31 January 
 
 **Any time before that**
 - [ ] Ask 15 to 18 people to be testers, and collect the Google account email of each
-- [ ] In AdMob, under Privacy & messaging, publish the consent message for Europe
+- [x] In AdMob, under Privacy & messaging, publish the consent message for Europe. Done on 2026-12-26
 - [ ] Search your country's trademark database for Skedarrow
 
 **15 to 31 January: Play Console**
 - [ ] Buy the account (US$25) and verify your identity (section 6)
 - [ ] Create the app and fill in the store listing and forms (sections 5 and 7)
-- [ ] Set the website in the store listing's contact details to `https://mvamsianil.github.io`, so AdMob can find `app-ads.txt`
-- [ ] Set the privacy policy link: `https://github.com/mvamsianil/SkedArrow/blob/main/PRIVACY.md`
+- [ ] Set the website in the store listing's contact details to `https://mvamsianil.github.io`, so AdMob can find `app-ads.txt`. The website and `app-ads.txt` are ready
+- [x] Check the privacy policy link: `https://github.com/mvamsianil/SkedArrow/blob/main/PRIVACY.md`. Checked by Claude on 2026-12-26: it opens without signing in and shows the newest policy
+- [ ] Enter that link in Play Console (App content, Privacy policy)
 - [ ] Upload the newest `.aab` from `releases/` and start the closed test: 12 testers for 14 days in a row (section 9)
 
 **After Skedarrow is public on Google Play**
@@ -85,7 +86,7 @@ Saved on 2026-12-25. The Play Console account is planned for **15 to 31 January 
 [Required for every app][privacy], even one that collects nothing.
 
 - [x] **Dev** Write the policy. It must name the app or developer, give a contact, and mention that progress is stored on the device and may be included in Android's own backup
-- [ ] **You** Confirm the contact email. The policy uses the one already shown in the app
+- [x] **You** Confirm the contact email. The policy uses the one already shown in the app
 - [x] **Dev** Put it on a public web page: [PRIVACY.md](https://github.com/mvamsianil/SkedArrow/blob/main/PRIVACY.md) on GitHub
 - [x] **Dev** Add the link or the text inside the app
 - [ ] **You** Enter the link in Play Console
@@ -137,9 +138,9 @@ The game shows an ad after every 3 finished games, and one when a player asks fo
 
 - [x] **You** Create an AdMob account, add the app, and create two ad units: a **rewarded interstitial** one (new life) and an **interstitial** one (between games)
 - [x] **You** Send the app ID and both ad unit IDs to put in `gradle.properties` (see "Ads" in the README)
-- [ ] **You** In AdMob, under Privacy & messaging, create the consent message for Europe
+- [x] **You** In AdMob, under Privacy & messaging, create and publish the consent message for Europe
 - [x] **You** Register your phone as a test device in AdMob (Settings, Test devices). Resetting the advertising ID or opting out of ads personalisation on the phone changes the ID, and it has to be entered again
-- [ ] **You** Never tap real ads in your own game
+- [x] **You** Never tap real ads in your own game. This stays a rule, also for testers
 - [x] **You** Publish [app-ads.txt](https://mvamsianil.github.io/app-ads.txt), in the `mvamsianil.github.io` repository
 - [ ] **You** Link the app in AdMob to its Google Play page once it's published
 
