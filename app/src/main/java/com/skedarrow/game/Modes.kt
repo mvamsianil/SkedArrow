@@ -1,32 +1,42 @@
 package com.skedarrow.game
 
-/** The board sizes in Zen. */
-enum class ZenSize(val label: String, val tier: Tier) {
-    SMALL("Small", Tier.EASY),
-    MEDIUM("Medium", Tier.MEDIUM),
-    LARGE("Large", Tier.HARD)
-}
+import kotlin.random.Random
 
 /**
  * The boards of Zen, Strict, Pictures and Timer. In places that take a level number, they have numbers far above the levels, so they
  * are never the board of a level.
  */
 object Modes {
-    /** Each Zen size and each other mode has this many numbers. */
+    /**
+     * Each difficulty in Zen and each other mode has this many numbers. Boards in progress are stored under them, so
+     * they can't change. That's why Super Hard, which came to Zen in 5.4.1, is after the others.
+     */
     private const val ROOM = 1_000_000
-    private val STRICT = ROOM * (ZenSize.entries.size + 1)
-    private val PICTURES = STRICT + ROOM
-    private val TIMER = PICTURES + ROOM
+    private const val STRICT = 4 * ROOM
+    private const val PICTURES = 5 * ROOM
+    private const val TIMER = 6 * ROOM
+    private const val ZEN_SUPER_HARD = 7 * ROOM
+    /** The difficulties in Zen. Boards of the two above them take too long to be relaxing. */
+    val ZEN_TIERS = listOf(Tier.EASY, Tier.MEDIUM, Tier.HARD, Tier.SUPER_HARD)
     /** Numbers per difficulty in Timer. */
     private const val TIMER_ROOM = 100_000
     /** How hard the boards are for their tier, from 0 to 1. */
     const val PROGRESS = 0.6
 
-    fun zen(size: ZenSize, n: Int): Int = ROOM * (size.ordinal + 1) + Math.floorMod(n, ROOM)
+    fun zen(tier: Tier, n: Int): Int {
+        require(tier in ZEN_TIERS)
+        return (if (tier == Tier.SUPER_HARD) ZEN_SUPER_HARD else ROOM * (tier.ordinal + 1)) + Math.floorMod(n, ROOM)
+    }
+
+    /** Any Zen board, with another difficulty than the board [after] which it comes. */
+    fun randomZen(after: Int, rnd: Random = Random.Default): Int {
+        val tiers = if (isZen(after)) ZEN_TIERS - tier(after) else ZEN_TIERS
+        return zen(tiers.random(rnd), rnd.nextInt(ROOM))
+    }
 
     fun strict(n: Int): Int = STRICT + Math.floorMod(n, ROOM)
 
-    fun isZen(level: Int) = level in ROOM until STRICT
+    fun isZen(level: Int) = level in ROOM until STRICT || level in ZEN_SUPER_HARD until ZEN_SUPER_HARD + ROOM
 
     fun isStrict(level: Int) = level in STRICT until STRICT + ROOM
 
@@ -44,14 +54,13 @@ object Modes {
     /** Where the picture of [level] is in [Pictures.ALL]. */
     fun picture(level: Int): Int = level - PICTURES
 
-    fun size(level: Int): ZenSize = ZenSize.entries[level / ROOM - 1]
-
     /** Pictures have no difficulty of their own. They get the hearts and hints of [Tier.HARD]. */
     fun tier(level: Int): Tier = when {
         isStrict(level) -> Tier.SUPER_HARD
         isPicture(level) -> Tier.HARD
         isTimer(level) -> Tier.entries[(level - TIMER) / TIMER_ROOM]
-        else -> size(level).tier
+        level >= ZEN_SUPER_HARD -> Tier.SUPER_HARD
+        else -> ZEN_TIERS[level / ROOM - 1]
     }
 
     /** Wrong moves allowed on any board. Zen and Timer don't count them. */

@@ -44,7 +44,7 @@ class GameView(context: Context) : View(context) {
     private enum class State { MENU, LEVELS, DAILY, MODES, TROPHIES, ALBUM, PLAYING, WON, LOST }
 
     /** The modes that ask something before they start. */
-    private enum class Setup { ZEN, TIMER, STRICT }
+    private enum class Setup { TIMER, STRICT }
 
     /** Actions that interrupt the current attempt, so they ask first. */
     private enum class Confirm(val title: String, val line1: String, val line2: String, val action: String) {
@@ -118,7 +118,6 @@ class GameView(context: Context) : View(context) {
         const val NEW_BOARD_ID = 41
         const val ALBUM_ID = 42
         const val TIMER_ID = 43
-        const val SIZE_ID = 50 // + position in ZenSize
         const val MONTH_ID = 60 // + month, 1 to 12
         const val TIER_ID = 80 // + position in Tier
         const val PICTURE_ID = 100 // + place in the album
@@ -153,6 +152,7 @@ class GameView(context: Context) : View(context) {
         val TROPHY_COLORS = intArrayOf(0xFFC77B3B.toInt(), 0xFFA9B4C2.toInt(), 0xFFF2B632.toInt())
         val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
+        const val PICTURES_DETAIL = "Clear the board to reveal a picture."
         const val ZEN_DETAIL = "No hearts, no timer, no hurry."
         const val STRICT_DETAIL = "Super Hard. One wrong tap ends the board."
         const val TIMER_DETAIL = "Beat the clock. A wrong tap costs 2 seconds."
@@ -194,7 +194,10 @@ class GameView(context: Context) : View(context) {
     private val winStreak = WinStreak(prefs.getInt("win_streak", 0), prefs.getInt("win_best", 0))
     private val freeHearts =
         FreeHearts(prefs.getInt("free_hearts", 0), prefs.getInt("strict_wins", 0), prefs.getInt("free_hearts_earned", 0))
-    private var zenSize = ZenSize.entries.getOrElse(prefs.getInt("zen_size", 0)) { ZenSize.SMALL }
+    /** The Zen board to play, or 0 if none has been chosen yet. */
+    private var zenNow = prefs.getInt("zen_board", 0).takeIf { Modes.isZen(it) } ?: 0
+    /** The one after it, if it's already being generated, or 0. */
+    private var zenNext = 0
     private var timerTier = Tier.entries.getOrElse(prefs.getInt("timer_tier", 0)) { Tier.EASY }
     /** Best stars per picture, 0 if it hasn't been cleared. */
     private val pictureStars = IntArray(Pictures.ALL.size) { prefs.getInt("picture_$it", 0) }
@@ -403,7 +406,6 @@ class GameView(context: Context) : View(context) {
     private val modesBtn = RectF()
     /** The rows of the modes screen: Pictures, Zen, Timer, Strict and Trophies. */
     private val modeRows = List(5) { RectF() }
-    private val zenSizes = List(ZenSize.entries.size) { RectF() }
     private val timerTiers = List(Tier.entries.size) { RectF() }
     /** The months on the trophy screen. */
     private val shelf = RectF()
@@ -628,7 +630,6 @@ class GameView(context: Context) : View(context) {
             val left = w / 2f - dp(139f) + (chip + dp(8f)) * (i % 3)
             r.set(left, h / 2f + dp(top), left + chip, h / 2f + dp(top + height))
         }
-        zenSizes.forEachIndexed { i, r -> chipRect(r, i, -36f, 52f) }
         timerTiers.forEachIndexed { i, r -> chipRect(r, i, if (i < 3) -54f else -8f, 40f) }
         val shelfTop = prevMonthBtn.bottom + dp(16f)
         shelf.set(pageArea.left, shelfTop, pageArea.right, min(h - safeBottom - dp(24f), shelfTop + dp(4f * 132f)))
@@ -818,8 +819,24 @@ class GameView(context: Context) : View(context) {
 
     // ---- modes ----
 
+    /** The Zen board in progress, or a random one. It stays the same until it's done. */
+    private fun zenBoard(): Int {
+        if (zenNow == 0) storeZen(pickZen(after = 0))
+        return zenNow
+    }
+
+    /** A random board, but first any that was left halfway. Up to 5.4.0 there could be one for each size. */
+    private fun pickZen(after: Int): Int =
+        prefs.all.keys.mapNotNull { if (it.startsWith(SAVED_LEVEL)) it.removePrefix(SAVED_LEVEL).toIntOrNull() else null }
+            .firstOrNull { Modes.isZen(it) && it != after } ?: Modes.randomZen(after)
+
+    private fun storeZen(board: Int) {
+        zenNow = board
+        prefs.edit().putInt("zen_board", board)
+            .remove("zen_size").remove("zen_SMALL").remove("zen_MEDIUM").remove("zen_LARGE").apply() // from before 5.4.1
+    }
+
     /** The board to play next in a mode. The number goes up with each board that's done. */
-    private fun zenBoard(size: ZenSize = zenSize, ahead: Int = 0) = Modes.zen(size, prefs.getInt("zen_${size.name}", 0) + ahead)
     private fun strictBoard() = Modes.strict(prefs.getInt("strict", 0))
 
     private fun timerBoard(tier: Tier = timerTier) = Modes.timer(tier, prefs.getInt("timer_${tier.name}", 0))
@@ -869,19 +886,16 @@ class GameView(context: Context) : View(context) {
 
     /** The board that the popup starts. */
     private fun setupBoard(s: Setup) = when (s) {
-        Setup.ZEN -> zenBoard()
         Setup.TIMER -> timerBoard()
         Setup.STRICT -> strictBoard()
     }
 
     private fun setupTitle(s: Setup) = when (s) {
-        Setup.ZEN -> "ZEN"
         Setup.TIMER -> "TIMER"
         Setup.STRICT -> "STRICT"
     }
 
     private fun setupDetail(s: Setup) = when (s) {
-        Setup.ZEN -> ZEN_DETAIL
         Setup.TIMER -> TIMER_DETAIL
         Setup.STRICT -> STRICT_DETAIL
     }
@@ -932,25 +946,20 @@ class GameView(context: Context) : View(context) {
         loadLevel(zenBoard())
     }
 
-    private fun chooseSize(size: ZenSize) {
-        zenSize = size
-        prefs.edit().putInt("zen_size", size.ordinal).apply()
-        loadLevel(zenBoard())
-        announce("${size.label} boards")
-    }
-
     /** Marks the Zen board on screen as done, so [zenBoard] is another one. */
     private fun zenBoardDone() {
-        val key = "zen_${Modes.size(level).name}"
-        prefs.edit().putInt(key, prefs.getInt(key, 0) + 1).remove(SAVED_LEVEL + level).apply()
+        prefs.edit().remove(SAVED_LEVEL + level).apply()
+        storeZen(if (zenNext != 0) zenNext else pickZen(after = level))
+        zenNext = 0
     }
 
-    /** Swaps the Zen board for another one of the same size. */
+    /** Swaps the Zen board for another one. */
     private fun newBoard() {
         if ((board?.count ?: 0) == 0) return // about to be cleared
         zenBoardDone()
-        startLevel(zenBoard(Modes.size(level)))
-        loadLevel(zenBoard(Modes.size(level), ahead = 1))
+        openLevel(zenBoard())
+        zenNext = pickZen(after = zenNow)
+        loadLevel(zenNext)
     }
 
     private fun openTrophies() {
@@ -1240,7 +1249,7 @@ class GameView(context: Context) : View(context) {
 
     /** The board after the one that was cleared, or 0 if the album is full. */
     private fun nextBoard() = when {
-        isZen -> zenBoard(Modes.size(level))
+        isZen -> zenBoard()
         isStrict -> strictBoard()
         isTimer -> timerBoard(Tier.of(level))
         isPicture -> Pictures.next(Modes.picture(level)) { pictureStars[it] > 0 }.let { if (it < 0) 0 else Modes.pictureBoard(it) }
@@ -1730,13 +1739,12 @@ class GameView(context: Context) : View(context) {
                     when {
                         overlayBtn.contains(x, y) -> { sfx.click(); openLevel(setupBoard(s)) }
                         overlayMenuBtn.contains(x, y) || !popupRect().contains(x, y) -> { sfx.click(); setup = null }
-                        s == Setup.ZEN -> ZenSize.entries.firstOrNull { zenSizes[it.ordinal].contains(x, y) }?.let { sfx.click(); chooseSize(it) }
                         s == Setup.TIMER -> Tier.entries.firstOrNull { timerTiers[it.ordinal].contains(x, y) }?.let { sfx.click(); chooseTier(it) }
                     }
                 }
                 menuBtn.contains(x, y) -> { sfx.click(); onBack() }
                 modeRows[0].contains(x, y) -> { sfx.click(); openAlbum() }
-                modeRows[1].contains(x, y) -> { sfx.click(); openSetup(Setup.ZEN) }
+                modeRows[1].contains(x, y) -> { sfx.click(); openLevel(zenBoard()) }
                 modeRows[2].contains(x, y) -> { sfx.click(); openSetup(Setup.TIMER) }
                 modeRows[3].contains(x, y) -> { sfx.click(); openSetup(Setup.STRICT) }
                 modeRows[4].contains(x, y) -> { sfx.click(); openTrophies() }
@@ -1902,7 +1910,7 @@ class GameView(context: Context) : View(context) {
     private fun statusLabel(): String {
         val b = board ?: return ""
         val lives = if (isZen) "" else if (isTimer) "${spokenTime(remaining())} left on the clock. " else "${heartsLabel()}. "
-        return "${levelName()}${if (isPicture) "" else ", ${tierLabel()}"}. ${arrowsLeft(b)}. $lives" +
+        return "${levelName()}${if (tierLabel().isEmpty()) "" else ", ${tierLabel()}"}. ${arrowsLeft(b)}. $lives" +
             "Board has ${b.rows} rows and ${b.cols} columns. ${spokenTimes()}"
     }
 
@@ -1916,10 +1924,9 @@ class GameView(context: Context) : View(context) {
         else -> "Level $level"
     }
 
-    /** The difficulty, or the size in Zen, where nothing is meant to sound hard. Pictures have none. */
+    /** The difficulty. Pictures have none, and in Zen nothing is meant to sound hard. */
     private fun tierLabel() = when {
-        isZen -> Modes.size(level).label
-        isPicture -> ""
+        isZen || isPicture -> ""
         else -> Tier.of(level).label
     }
 
@@ -2102,7 +2109,6 @@ class GameView(context: Context) : View(context) {
         if (state == State.MODES && setup != null) {
             val s = setup!!
             val info = when (s) {
-                Setup.ZEN -> ""
                 Setup.TIMER -> timerDetail()
                 Setup.STRICT -> "${strictProgress()}. You have ${heartsHeld()}."
             }
@@ -2110,9 +2116,6 @@ class GameView(context: Context) : View(context) {
                 STATUS_ID, "${setupTitle(s)}. ${setupDetail(s)} $info",
                 RectF(w / 2f - dp(150f), height / 2f - dp(140f), w / 2f + dp(150f), height / 2f - dp(56f)), clickable = false
             )
-            if (s == Setup.ZEN) for (size in ZenSize.entries) {
-                items += A11yItem(SIZE_ID + size.ordinal, size.label + if (size == zenSize) ", chosen" else "", zenSizes[size.ordinal])
-            }
             if (s == Setup.TIMER) for (tier in Tier.entries) {
                 items += A11yItem(TIER_ID + tier.ordinal, tier.label + if (tier == timerTier) ", chosen" else "", timerTiers[tier.ordinal])
             }
@@ -2149,7 +2152,7 @@ class GameView(context: Context) : View(context) {
                 RectF(menuBtn.right + dp(8f), menuBtn.top, w - dp(8f), menuBtn.bottom), clickable = false
             )
             if (modes) {
-                items += A11yItem(ALBUM_ID, "Pictures. ${albumLabel()}", modeRows[0])
+                items += A11yItem(ALBUM_ID, "Pictures. $PICTURES_DETAIL", modeRows[0])
                 items += A11yItem(ZEN_ID, "Zen. $ZEN_DETAIL", modeRows[1])
                 items += A11yItem(TIMER_ID, "Timer. $TIMER_DETAIL", modeRows[2])
                 items += A11yItem(STRICT_ID, "Strict. $STRICT_DETAIL ${strictProgress()}.", modeRows[3])
@@ -2691,13 +2694,13 @@ class GameView(context: Context) : View(context) {
     private fun drawModes(c: Canvas) {
         drawListHeader(c, "MODES", "Another way to play")
 
-        drawMode(c, 0, "PICTURES", albumLabel()) { x, y ->
+        drawMode(c, 0, "PICTURES", PICTURES_DETAIL) { x, y ->
             // The last picture that was played if it's cleared, another cleared one, or the first one as a shadow
             val last = if (lastPicture >= 0 && pictureStars[lastPicture] > 0) lastPicture else pictureStars.indexOfLast { it > 0 }
             tmpRect.set(x - dp(22f), y - dp(24f), x + dp(22f), y + dp(24f))
             drawPicture(c, if (last < 0) Pictures.ORDER[0] else last, tmpRect, shadow = last < 0)
         }
-        drawMode(c, 1, "ZEN", ZEN_DETAIL) { x, y ->
+        drawMode(c, 1, "ZEN", if (pendingLevel != 0 && pendingLevel == zenNow) "Loading…" else ZEN_DETAIL) { x, y ->
             stroke.color = theme.accent
             stroke.strokeWidth = dp(4.5f)
             stroke.strokeCap = Paint.Cap.ROUND
@@ -2746,9 +2749,6 @@ class GameView(context: Context) : View(context) {
         fitText(setupDetail(s), dp(276f))
         drawCentered(c, setupDetail(s), w / 2f, h / 2f - dp(75f))
         when (s) {
-            Setup.ZEN -> for (size in ZenSize.entries) {
-                drawChip(c, zenSizes[size.ordinal], size.label, size == zenSize, "${size.tier.cols} × ${size.tier.rows}")
-            }
             Setup.TIMER -> {
                 for (tier in Tier.entries) drawChip(c, timerTiers[tier.ordinal], tier.label, tier == timerTier)
                 text.color = theme.goldText
@@ -2773,7 +2773,7 @@ class GameView(context: Context) : View(context) {
         drawCentered(c, "Close", overlayMenuBtn.centerX(), overlayMenuBtn.centerY())
     }
 
-    private fun drawChip(c: Canvas, r: RectF, label: String, chosen: Boolean, detail: String? = null) {
+    private fun drawChip(c: Canvas, r: RectF, label: String, chosen: Boolean) {
         fill.color = if (chosen) theme.accent else theme.bg
         fill.alpha = if (chosen) 70 else 255
         c.drawRoundRect(r, dp(10f), dp(10f), fill)
@@ -2786,11 +2786,7 @@ class GameView(context: Context) : View(context) {
         text.color = theme.text
         text.textSize = dp(14f)
         fitText(label, r.width() - dp(10f))
-        drawCentered(c, label, r.centerX(), r.centerY() - if (detail == null) 0f else dp(8f))
-        if (detail == null) return
-        text.color = theme.muted
-        text.textSize = dp(12f)
-        drawCentered(c, detail, r.centerX(), r.centerY() + dp(10f))
+        drawCentered(c, label, r.centerX(), r.centerY())
     }
 
     // ---------------- album ----------------
@@ -3017,7 +3013,7 @@ class GameView(context: Context) : View(context) {
         text.color = theme.muted
         text.textSize = dp(13f)
         // Draw "N left · " in grey and the difficulty in its own colour, centred together.
-        val sub = arrowsLeft(b) + if (isPicture) "" else "  ·  "
+        val sub = arrowsLeft(b) + if (tierLabel().isEmpty()) "" else "  ·  "
         val full = sub + tierLabel()
         fitText(full, hudWidth)
         val startX = w / 2f - text.measureText(full) / 2f
@@ -3517,7 +3513,7 @@ class GameView(context: Context) : View(context) {
                     newTrophy != null -> Daily.month(Daily.day(level)).let { "${dailyLog.countIn(it)} puzzles in ${Daily.monthName(it)}" }
                     isPicture -> ""
                     isTimer -> "Timer  ·  ${Tier.of(level).label}"
-                    isZen -> "Zen  ·  ${Modes.size(level).label}"
+                    isZen -> "Zen"
                     heartEarned -> "Use it when you run out in a level"
                     isStrict -> "Strict  ·  without a mistake"
                     isDaily -> listOf("${Daily.date(Daily.day(level))} puzzle", streakLabel(Daily.today())).filter { it.isNotEmpty() }.joinToString("  ·  ")

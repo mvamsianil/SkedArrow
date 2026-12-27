@@ -11,16 +11,17 @@ import kotlin.random.Random
 
 class ModesTest {
 
-    private val boards = ZenSize.entries.flatMap { size -> (0 until 100).map { Modes.zen(size, it) } } + (0 until 60).map(Modes::strict)
+    private val boards = Modes.ZEN_TIERS.flatMap { tier -> (0 until 100).map { Modes.zen(tier, it) } } + (0 until 60).map(Modes::strict)
 
     @Test
     fun numbersBelongToOneMode() {
         assertEquals(boards.size, boards.toSet().size)
         for (level in listOf(-20_810, 1, LevelGenerator.TOTAL_LEVELS)) assertFalse("$level", Modes.isMode(level))
-        for (size in ZenSize.entries) for (n in listOf(0, 999_999, 1_000_000, -1, Int.MAX_VALUE)) {
-            val level = Modes.zen(size, n)
+        for (tier in Modes.ZEN_TIERS) for (n in listOf(0, 999_999, 1_000_000, -1, Int.MAX_VALUE)) {
+            val level = Modes.zen(tier, n)
             assertTrue(Modes.isZen(level) && !Modes.isStrict(level))
-            assertEquals(size, Modes.size(level))
+            assertTrue(Modes.isMode(level) && !Modes.isPicture(level) && !Modes.isTimer(level))
+            assertEquals(tier, Modes.tier(level))
         }
         for (n in listOf(0, 999_999, 1_000_000, Int.MAX_VALUE)) assertTrue(Modes.isStrict(Modes.strict(n)) && !Modes.isZen(Modes.strict(n)))
     }
@@ -43,10 +44,29 @@ class ModesTest {
     @Test
     fun boardsAreTheSameEveryTimeAndDifferFromEachOther() {
         fun code(level: Int) = LevelGenerator.generate(level).arrows().joinToString { "${it.x},${it.y},${it.dir},${it.plane}" }
-        val zen = (0 until 30).map { code(Modes.zen(ZenSize.SMALL, it)) }
+        val zen = (0 until 30).map { code(Modes.zen(Tier.EASY, it)) }
         assertEquals(30, zen.toSet().size)
-        assertEquals(zen[3], code(Modes.zen(ZenSize.SMALL, 3)))
+        assertEquals(zen[3], code(Modes.zen(Tier.EASY, 3)))
         assertNotEquals(code(Modes.strict(0)), code(Modes.strict(1)))
+    }
+
+    /** Boards in progress are stored under these numbers. */
+    @Test
+    fun numbersStayTheSameInUpdates() {
+        val zen = listOf(Tier.EASY, Tier.MEDIUM, Tier.HARD, Tier.SUPER_HARD).map { Modes.zen(it, 5) }
+        assertEquals(listOf(1_000_005, 2_000_005, 3_000_005, 7_000_005), zen)
+        assertEquals(4_000_005, Modes.strict(5))
+        assertEquals(5_000_005, Modes.pictureBoard(5))
+        assertEquals(6_100_005, Modes.timer(Tier.MEDIUM, 5))
+    }
+
+    @Test
+    fun zenPicksEveryDifficultyButNeverTheSameTwiceInARow() {
+        val rnd = Random(1)
+        val picked = generateSequence(Modes.randomZen(0, rnd)) { Modes.randomZen(it, rnd) }.take(1000).toList()
+        assertTrue(picked.all(Modes::isZen))
+        assertTrue(picked.zipWithNext().all { (a, b) -> Modes.tier(a) != Modes.tier(b) })
+        for (tier in Modes.ZEN_TIERS) assertTrue("$tier", picked.count { Modes.tier(it) == tier } in 200..300)
     }
 
     @Test
