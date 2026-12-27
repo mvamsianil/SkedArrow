@@ -2,7 +2,7 @@
 
 # Skedarrow
 
-![Version](https://img.shields.io/badge/version-5.4.0-4ECDC4)
+![Version](https://img.shields.io/badge/version-5.4.1-4ECDC4)
 ![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-FFD166)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.3.0-9B8CFF)
 
@@ -10,7 +10,7 @@ A minimalistic, completely free to play arrow puzzle game for Android. Tap an ar
 
 <br clear="left">
 
-**Current version: 5.4.0** · [Download the APK](releases/Skedarrow.v5.4.0.apk) · Developer: **Vamsi** ([mvamsianil@gmail.com](mailto:mvamsianil@gmail.com))
+**Current version: 5.4.1** · [Download the APK](releases/Skedarrow.v5.4.1.apk) · Developer: **Vamsi** ([mvamsianil@gmail.com](mailto:mvamsianil@gmail.com))
 
 ---
 
@@ -94,7 +94,7 @@ Tap **Theme** in the ⚙ menu, on the home screen or during a level, to change t
 - **Daily puzzle, calendar and streak.** Each date has one of the first 500 levels as its puzzle. It's the same for everyone and picked on the device, so it works offline. Mondays are Easy and it builds up to Extreme on Sundays, and a puzzle only comes back after 50 weeks or more. The calendar shows the dates you've cleared, with their stars. You can play any date back to the start of the month in which you installed the game. Clear puzzles on consecutive days to build a streak. Catching up on older dates marks them as cleared, but doesn't add to the streak. A puzzle you leave halfway is kept, and tapping its date lets you continue or restart it. A cleared one can be replayed.
 - **Pictures.** 200 pictures in one mixed album: animals, birds, sea creatures, food, vehicles, everyday things, places, and characters from the cinema and comics. The album shows them as numbered shadows until you clear them. Every piece is a pixel in its colour, and a faint picture stays behind when the pieces leave. Cleared ones go into the album with their stars. You have 3 hearts and 3 hints, and new lives work as in levels.
 - **Timer.** One board against the clock, at a difficulty you choose. The time is your own average per piece at that difficulty plus 15%, or a standard time until you have 3 timed wins there. Wins in levels and in Timer both count for your average. A wrong tap costs 2 seconds.
-- **Zen.** Boards without hearts, a timer, stars or points. A wrong tap only nudges the piece. Hints are unlimited, there are three sizes, and **New** brings another board at once.
+- **Zen.** Boards without hearts, a timer, stars or points. A wrong tap only nudges the piece. Hints are unlimited. Tapping Zen opens a random board from Easy to Super Hard, without asking or naming the difficulty, and **New** brings another one at once.
 - **Strict.** Super Hard boards with one heart, no hints and no new lives. 3 wins earn the first free heart, and 5 wins every later one. They don't have to be in a row, and losing a board costs no wins.
 - **Free hearts.** Use one when your hearts run out in a level or a picture. All hearts come back, 3 stars are possible again and the win streak goes on. You can hold 3.
 - **Monthly trophies.** Bronze for 10 daily puzzles in a month, silver for 20 and gold for all of them. Puzzles you clear later count too.
@@ -221,13 +221,13 @@ releases/                 # Prebuilt APKs, one per version: Skedarrow.v<version>
 
 ## Install the APK
 
-1. Download [`releases/Skedarrow.v5.4.0.apk`](releases/Skedarrow.v5.4.0.apk) to your Android phone (Android 8.0 or later).
+1. Download [`releases/Skedarrow.v5.4.1.apk`](releases/Skedarrow.v5.4.1.apk) to your Android phone (Android 8.0 or later).
 2. Open it and allow **Install unknown apps** for your browser or file manager when asked.
 
 Or install it from a computer with USB debugging turned on:
 
 ```bash
-adb install releases/Skedarrow.v5.4.0.apk
+adb install releases/Skedarrow.v5.4.1.apk
 ```
 
 > Skedarrow installs next to Fly Arrow (3.3.1 and earlier), because it has a new app ID. Progress doesn't carry over, and you can uninstall Fly Arrow whenever you like.
@@ -311,8 +311,8 @@ sdk.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk
 
 | Setting | Where | Default |
 |---|---|---|
-| App version | `appVersion` in `app/build.gradle.kts` (also sets the APK file name) | `5.4.0` |
-| Version code | `appVersionCode` in `app/build.gradle.kts` (+1 on every release) | `35` |
+| App version | `appVersion` in `app/build.gradle.kts` (also sets the APK file name) | `5.4.1` |
+| Version code | `appVersionCode` in `app/build.gradle.kts` (+1 on every release) | `36` |
 | Number of levels | `TOTAL_LEVELS` in `Board.kt`. Don't change the first 500 (`LevelPlan.CORE`): the daily puzzles use them | 5000 |
 | Board size, hearts and hints per tier | `Tier` in `Board.kt` | see [Difficulty tiers](#difficulty-tiers) |
 | Order of the tiers | `LevelPlan` in `Board.kt` | see [Difficulty tiers](#difficulty-tiers) |
@@ -328,7 +328,7 @@ sdk.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk
 | Colors | `Theme.kt` | Night |
 | Sounds | `Sfx.kt` (frequencies, durations, volume) | — |
 
-Saved player data (`SharedPreferences`, file `skedarrow`): `unlocked`, `stars_<level>`, `muted`, `vibration`, `theme`, `best_<difficulty>` (ms), `pace_<difficulty>` (ms per piece of the last 10 timed wins), `picture_<place>` (best stars), `last_picture`, `timer_tier`, `timer_<difficulty>` (next board), `timer_run_<difficulty>` (time allowed and lost in the current one), `zen_size`, `zen_<size>` and `strict` (next board), `strict_wins`, `free_hearts`, `free_hearts_earned`, `reminder`, `reminder_asked`, `reminder_last`, `reminder_ignored`, `ad_shown` (time of the last ad between games), `daily_first` (first day in the calendar, as days since 1970), `daily_<day>` (stars, negative if cleared too late for the streak), `game` (level on screen when the app was left), `level_game_<level>` (level left for the main menu), `daily_game_<day>` (daily puzzle in progress), `daily_open` (daily puzzle on screen when the app was left), `points`, `win_streak`, `win_best`, `ad_games` (finished games since the last ad).
+Saved player data (`SharedPreferences`, file `skedarrow`): `unlocked`, `stars_<level>`, `muted`, `vibration`, `theme`, `best_<difficulty>` (ms), `pace_<difficulty>` (ms per piece of the last 10 timed wins), `picture_<place>` (best stars), `last_picture`, `timer_tier`, `timer_<difficulty>` (next board), `timer_run_<difficulty>` (time allowed and lost in the current one), `zen_board` (current board), `strict` (next board), `strict_wins`, `free_hearts`, `free_hearts_earned`, `reminder`, `reminder_asked`, `reminder_last`, `reminder_ignored`, `ad_shown` (time of the last ad between games), `daily_first` (first day in the calendar, as days since 1970), `daily_<day>` (stars, negative if cleared too late for the streak), `game` (level on screen when the app was left), `level_game_<level>` (level left for the main menu), `daily_game_<day>` (daily puzzle in progress), `daily_open` (daily puzzle on screen when the app was left), `points`, `win_streak`, `win_best`, `ad_games` (finished games since the last ad).
 
 ---
 
@@ -355,6 +355,10 @@ YYYY-MM-DD: Commit Details: v<version> - <summary>
 For example: `2026-12-22: Commit Details: v1.1.0 - Developer credits, PNG launcher icons, versioned APK naming`
 
 ## Changelog
+
+### 5.4.1 (2026-12-27)
+- **Zen starts at once.** It opens a random board instead of asking for a size, and **New** brings another one. Boards now go up to Super Hard, and two in a row never have the same difficulty. A board you left halfway is kept.
+- The Modes screen no longer shows how many pictures you have. The album still does.
 
 ### 5.4.0 (2026-12-27)
 - **200 pictures** instead of 30. New are birds, sea creatures, more animals and food, everyday things, places, and characters from the cinema and comics.
