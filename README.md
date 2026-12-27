@@ -2,7 +2,7 @@
 
 # Skedarrow
 
-![Version](https://img.shields.io/badge/version-5.4.1-4ECDC4)
+![Version](https://img.shields.io/badge/version-6.0.0-4ECDC4)
 ![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-FFD166)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.3.0-9B8CFF)
 
@@ -10,7 +10,7 @@ A minimalistic, completely free to play arrow puzzle game for Android. Tap an ar
 
 <br clear="left">
 
-**Current version: 5.4.1** · [Download the APK](releases/Skedarrow.v5.4.1.apk) · Developer: **Vamsi** ([mvamsianil@gmail.com](mailto:mvamsianil@gmail.com))
+**Current version: 6.0.0** · [Download the APK](releases/Skedarrow.v6.0.0.apk) · Developer: **Vamsi** ([mvamsianil@gmail.com](mailto:mvamsianil@gmail.com))
 
 ---
 
@@ -39,7 +39,12 @@ A minimalistic, completely free to play arrow puzzle game for Android. Tap an ar
 | Modes | Strict | Trophies | A new trophy |
 |:---:|:---:|:---:|:---:|
 | <img src="docs/screenshots/24-modes.png" width="180"> | <img src="docs/screenshots/25-strict.png" width="180"> | <img src="docs/screenshots/26-trophies.png" width="180"> | <img src="docs/screenshots/27-trophy.png" width="180"> |
-| Pictures, Zen, Timer, Strict and trophies | One wrong tap ends the board | One for each month of daily puzzles | Silver takes 20 puzzles in a month |
+| 3D puzzles, Pictures, Zen, Timer, Strict and trophies | One wrong tap ends the board | One for each month of daily puzzles | Silver takes 20 puzzles in a month |
+
+| 3D puzzle | The last 3D puzzle | A finished model |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/32-cubes.png" width="240"> | <img src="docs/screenshots/33-cubes-large.png" width="240"> | <img src="docs/screenshots/34-cubes-cleared.png" width="240"> |
+| Cubes fly the way they point, a dot means towards you | 885 cubes on level 1000 | Its name is a surprise until then |
 
 | Album | A picture in progress | In the album | Timer |
 |:---:|:---:|:---:|:---:|
@@ -92,11 +97,12 @@ Tap **Theme** in the ⚙ menu, on the home screen or during a level, to change t
 - **Timer and personal bests.** Each difficulty has one PB, shown next to the timer, on the menu and when you clear a level. Any level of that difficulty can beat it, replays included. Daily puzzles have no timer and no PB. The clock stops on the Pause screen, in confirmation popups and when you leave the app, and the arrows are hidden meanwhile.
 - **Zoom.** Pinch to zoom in up to 3×, and drag to move around. On boards from 10×10 up, the magnifier button does it with one tap.
 - **Daily puzzle, calendar and streak.** Each date has one of the first 500 levels as its puzzle. It's the same for everyone and picked on the device, so it works offline. Mondays are Easy and it builds up to Extreme on Sundays, and a puzzle only comes back after 50 weeks or more. The calendar shows the dates you've cleared, with their stars. You can play any date back to the start of the month in which you installed the game. Clear puzzles on consecutive days to build a streak. Catching up on older dates marks them as cleared, but doesn't add to the streak. A puzzle you leave halfway is kept, and tapping its date lets you continue or restart it. A cleared one can be replayed.
+- **3D puzzles.** 1,000 levels with models made of cubes, which you turn with a finger. A cube flies the way its arrow points if nothing is in its way, and a dot is on the side it flies towards. 50 models come back in another order and with more cubes each time, from 60 at level 1 to about 1,000 at the end, and fewer of them can leave at the start. Two fingers zoom, twist and move the model. A hint turns the model until its cube can be seen. You have 3 hearts and 3 hints, and new lives work as in levels.
 - **Pictures.** 200 pictures in one mixed album: animals, birds, sea creatures, food, vehicles, everyday things, places, and characters from the cinema and comics. The album shows them as numbered shadows until you clear them. Every piece is a pixel in its colour, and a faint picture stays behind when the pieces leave. Cleared ones go into the album with their stars. You have 3 hearts and 3 hints, and new lives work as in levels.
 - **Timer.** One board against the clock, at a difficulty you choose. The time is your own average per piece at that difficulty plus 15%, or a standard time until you have 3 timed wins there. Wins in levels and in Timer both count for your average. A wrong tap costs 2 seconds.
 - **Zen.** Boards without hearts, a timer, stars or points. A wrong tap only nudges the piece. Hints are unlimited. Tapping Zen opens a random board from Easy to Super Hard, without asking or naming the difficulty, and **New** brings another one at once.
 - **Strict.** Super Hard boards with one heart, no hints and no new lives. 3 wins earn the first free heart, and 5 wins every later one. They don't have to be in a row, and losing a board costs no wins.
-- **Free hearts.** Use one when your hearts run out in a level or a picture. All hearts come back, 3 stars are possible again and the win streak goes on. You can hold 3.
+- **Free hearts.** Use one when your hearts run out in a level, a picture or a 3D puzzle. All hearts come back, 3 stars are possible again and the win streak goes on. You can hold 3.
 - **Monthly trophies.** Bronze for 10 daily puzzles in a month, silver for 20 and gold for all of them. Puzzles you clear later count too.
 - **Reminder.** If you turn it on, a notification comes at about 8 PM when the daily puzzle is still open. It names your next goal, such as "2 more puzzles for your silver trophy". After 7 reminders without a visit it stops until you play again.
 - **Help for new players.** Levels 1 and 3 show a tip until you clear them, and **How to play** is in the ⚙ menu.
@@ -197,6 +203,10 @@ app/src/main/
 │   ├── Modes.kt          # Boards of the modes, free hearts, trophies, time for Timer
 │   ├── Pictures.kt       # The boards of the pictures, and the order of the album
 │   ├── PictureArt.kt     # The 200 pictures, one letter per pixel
+│   ├── Cubes.kt          # 3D puzzles: the cubes, what blocks them, and the 1,000 levels
+│   ├── CubeModel.kt      # Cuts a model of round and square solids into cubes of any size
+│   ├── CubeArt.kt        # The 50 models
+│   ├── CubeScene.kt      # Turns, draws and picks the cubes
 │   ├── Reminder.kt       # Notification for the daily puzzle at 8 PM
 │   ├── Theme.kt          # Colour themes
 │   ├── InfoDialog.kt     # How to play and privacy policy pages
@@ -221,13 +231,13 @@ releases/                 # Prebuilt APKs, one per version: Skedarrow.v<version>
 
 ## Install the APK
 
-1. Download [`releases/Skedarrow.v5.4.1.apk`](releases/Skedarrow.v5.4.1.apk) to your Android phone (Android 8.0 or later).
+1. Download [`releases/Skedarrow.v6.0.0.apk`](releases/Skedarrow.v6.0.0.apk) to your Android phone (Android 8.0 or later).
 2. Open it and allow **Install unknown apps** for your browser or file manager when asked.
 
 Or install it from a computer with USB debugging turned on:
 
 ```bash
-adb install releases/Skedarrow.v5.4.1.apk
+adb install releases/Skedarrow.v6.0.0.apk
 ```
 
 > Skedarrow installs next to Fly Arrow (3.3.1 and earlier), because it has a new app ID. Progress doesn't carry over, and you can uninstall Fly Arrow whenever you like.
@@ -311,8 +321,8 @@ sdk.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk
 
 | Setting | Where | Default |
 |---|---|---|
-| App version | `appVersion` in `app/build.gradle.kts` (also sets the APK file name) | `5.4.1` |
-| Version code | `appVersionCode` in `app/build.gradle.kts` (+1 on every release) | `36` |
+| App version | `appVersion` in `app/build.gradle.kts` (also sets the APK file name) | `6.0.0` |
+| Version code | `appVersionCode` in `app/build.gradle.kts` (+1 on every release) | `37` |
 | Number of levels | `TOTAL_LEVELS` in `Board.kt`. Don't change the first 500 (`LevelPlan.CORE`): the daily puzzles use them | 5000 |
 | Board size, hearts and hints per tier | `Tier` in `Board.kt` | see [Difficulty tiers](#difficulty-tiers) |
 | Order of the tiers | `LevelPlan` in `Board.kt` | see [Difficulty tiers](#difficulty-tiers) |
@@ -322,13 +332,15 @@ sdk.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk
 | Strict wins per free heart, most hearts, puzzles per trophy | `FreeHearts` and `Trophy` in `Modes.kt` | 3, then 5; 3; 10, 20, all |
 | Extra time, cost of a wrong tap and standard pace in Timer | `Countdown` in `Modes.kt` | 15%; 2 seconds; 1.8 to 3.3 seconds per piece |
 | Pictures | `PictureArt.kt`. Add new ones at the end, because their place is saved | 200 |
+| 3D puzzles: number, cubes and share that is free at the start | `CubeLevels` in `Cubes.kt` | 1,000; 60 to 1,000; 22% to 5% |
+| 3D models | `CubeArt.kt`. A new one changes which model each level has | 50 |
 | Order of the album | `SHUFFLE` in `Pictures.kt`. Adding pictures changes the order too | mixed types |
 | Time of the reminder | `Reminder.HOUR` in `Reminder.kt` | 8 PM |
 | AdMob IDs | `gradle.properties` | Skedarrow's own. Empty shows test ads |
 | Colors | `Theme.kt` | Night |
 | Sounds | `Sfx.kt` (frequencies, durations, volume) | — |
 
-Saved player data (`SharedPreferences`, file `skedarrow`): `unlocked`, `stars_<level>`, `muted`, `vibration`, `theme`, `best_<difficulty>` (ms), `pace_<difficulty>` (ms per piece of the last 10 timed wins), `picture_<place>` (best stars), `last_picture`, `timer_tier`, `timer_<difficulty>` (next board), `timer_run_<difficulty>` (time allowed and lost in the current one), `zen_board` (current board), `strict` (next board), `strict_wins`, `free_hearts`, `free_hearts_earned`, `reminder`, `reminder_asked`, `reminder_last`, `reminder_ignored`, `ad_shown` (time of the last ad between games), `daily_first` (first day in the calendar, as days since 1970), `daily_<day>` (stars, negative if cleared too late for the streak), `game` (level on screen when the app was left), `level_game_<level>` (level left for the main menu), `daily_game_<day>` (daily puzzle in progress), `daily_open` (daily puzzle on screen when the app was left), `points`, `win_streak`, `win_best`, `ad_games` (finished games since the last ad).
+Saved player data (`SharedPreferences`, file `skedarrow`): `unlocked`, `stars_<level>`, `muted`, `vibration`, `theme`, `best_<difficulty>` (ms), `pace_<difficulty>` (ms per piece of the last 10 timed wins), `picture_<place>` (best stars), `last_picture`, `cube_unlocked` (newest 3D puzzle), `cube_stars_<n>` (best stars), `timer_tier`, `timer_<difficulty>` (next board), `timer_run_<difficulty>` (time allowed and lost in the current one), `zen_board` (current board), `strict` (next board), `strict_wins`, `free_hearts`, `free_hearts_earned`, `reminder`, `reminder_asked`, `reminder_last`, `reminder_ignored`, `ad_shown` (time of the last ad between games), `daily_first` (first day in the calendar, as days since 1970), `daily_<day>` (stars, negative if cleared too late for the streak), `game` (level on screen when the app was left), `level_game_<level>` (level left for the main menu), `daily_game_<day>` (daily puzzle in progress), `daily_open` (daily puzzle on screen when the app was left), `points`, `win_streak`, `win_best`, `ad_games` (finished games since the last ad).
 
 ---
 
@@ -355,6 +367,11 @@ YYYY-MM-DD: Commit Details: v<version> - <summary>
 For example: `2026-12-22: Commit Details: v1.1.0 - Developer credits, PNG launcher icons, versioned APK naming`
 
 ## Changelog
+
+### 6.0.0 (2026-12-27)
+- **3D puzzles,** a new mode with 1,000 levels. Turn a model made of cubes, find the ones whose way out is clear and take it apart. There are 50 models, from a rocket to a dinosaur, and they grow from 60 to about 1,000 cubes.
+- Hints turn the model until you can see the cube, and a red ring shows what blocked a tap, even on the far side.
+- 3D puzzles have their own progress and stars. You have 3 hearts and 3 hints, and free hearts and new lives work as in levels.
 
 ### 5.4.1 (2026-12-27)
 - **Zen starts at once.** It opens a random board instead of asking for a size, and **New** brings another one. Boards now go up to Super Hard, and two in a row never have the same difficulty. A board you left halfway is kept.

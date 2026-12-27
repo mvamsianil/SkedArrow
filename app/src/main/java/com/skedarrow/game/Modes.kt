@@ -3,7 +3,7 @@ package com.skedarrow.game
 import kotlin.random.Random
 
 /**
- * The boards of Zen, Strict, Pictures and Timer. In places that take a level number, they have numbers far above the levels, so they
+ * The boards of Zen, Strict, Pictures, Timer and the 3D puzzles. In places that take a level number, they have numbers far above the levels, so they
  * are never the board of a level.
  */
 object Modes {
@@ -16,6 +16,7 @@ object Modes {
     private const val PICTURES = 5 * ROOM
     private const val TIMER = 6 * ROOM
     private const val ZEN_SUPER_HARD = 7 * ROOM
+    private const val CUBES = 8 * ROOM
     /** The difficulties in Zen. Boards of the two above them take too long to be relaxing. */
     val ZEN_TIERS = listOf(Tier.EASY, Tier.MEDIUM, Tier.HARD, Tier.SUPER_HARD)
     /** Numbers per difficulty in Timer. */
@@ -45,11 +46,19 @@ object Modes {
 
     fun timer(tier: Tier, n: Int): Int = TIMER + TIMER_ROOM * tier.ordinal + Math.floorMod(n, TIMER_ROOM)
 
+    /** The board of level [n] of the 3D puzzles, from 1 to [CubeLevels.TOTAL]. */
+    fun cubeBoard(n: Int): Int = CUBES + n
+
+    fun isCube(level: Int) = level in CUBES + 1..CUBES + CubeLevels.TOTAL
+
+    /** Which level of the 3D puzzles [level] is. */
+    fun cubeLevel(level: Int): Int = level - CUBES
+
     fun isPicture(level: Int) = level in PICTURES until PICTURES + Pictures.ALL.size
 
     fun isTimer(level: Int) = level in TIMER until TIMER + TIMER_ROOM * Tier.entries.size
 
-    fun isMode(level: Int) = isZen(level) || isStrict(level) || isPicture(level) || isTimer(level)
+    fun isMode(level: Int) = isZen(level) || isStrict(level) || isPicture(level) || isTimer(level) || isCube(level)
 
     /** Where the picture of [level] is in [Pictures.ALL]. */
     fun picture(level: Int): Int = level - PICTURES
@@ -58,16 +67,17 @@ object Modes {
     fun tier(level: Int): Tier = when {
         isStrict(level) -> Tier.SUPER_HARD
         isPicture(level) -> Tier.HARD
+        isCube(level) -> CubeLevels.tier(cubeLevel(level))
         isTimer(level) -> Tier.entries[(level - TIMER) / TIMER_ROOM]
         level >= ZEN_SUPER_HARD -> Tier.SUPER_HARD
         else -> ZEN_TIERS[level / ROOM - 1]
     }
 
     /** Wrong moves allowed on any board. Zen and Timer don't count them. */
-    fun hearts(level: Int): Int = if (isStrict(level)) 1 else Tier.of(level).hearts
+    fun hearts(level: Int): Int = if (isStrict(level)) 1 else if (isCube(level)) CubeLevels.HEARTS else Tier.of(level).hearts
 
     /** Hints on any board. Zen doesn't count them. */
-    fun hints(level: Int): Int = if (isStrict(level)) 0 else Tier.of(level).hints
+    fun hints(level: Int): Int = if (isStrict(level)) 0 else if (isCube(level)) CubeLevels.HINTS else Tier.of(level).hints
 }
 
 /**
