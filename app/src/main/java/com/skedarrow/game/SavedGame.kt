@@ -18,14 +18,17 @@ class SavedGame(
     val difficulty: Difficulty,
     val board: Board,
     /** True if a life was bought in this attempt, which then earns one star at most. */
-    val boughtLife: Boolean = false
+    val boughtLife: Boolean = false,
+    /** What is left of a 3D puzzle, or null on a flat board. Then [board] is empty. */
+    val cubes: CubeBoard? = null
 ) {
     fun encode(): String {
         val d = difficulty
         val header = listOf(
-            FORMAT, level, hearts, hintsLeft, hintId, d.rounds, d.freeAtStart, d.arrows, board.cols, board.rows,
+            if (cubes != null) FORMAT_CUBES else FORMAT, level, hearts, hintsLeft, hintId, d.rounds, d.freeAtStart, d.arrows, board.cols, board.rows,
             elapsed, if (boughtLife) 1 else 0
         ).joinToString(",")
+        if (cubes != null) return "$header|${cubes.encode()}"
         val arrows = board.arrows().joinToString(";") { a ->
             "${a.id},${a.x},${a.y},${a.dir.ordinal}" + if (a.plane) ",1" else ""
         }
@@ -35,6 +38,8 @@ class SavedGame(
     companion object {
         const val NO_TIME = -1L
         private const val FORMAT = 4
+        /** A 3D puzzle, whose pieces are stored by [CubeBoard.encode]. */
+        private const val FORMAT_CUBES = 5
         /** Used from v4.0.0 to v4.1.3. Boards with long arrows can't be loaded any more. */
         private const val FORMAT_LONG = 3
         /** Used up to v3.9.1. A time on older boards can't be compared with the new ones. */
@@ -49,7 +54,7 @@ class SavedGame(
             val fields = header.split(",")
             val h = fields.take(10).map { it.toInt() }
             val elapsed = when (h[0]) {
-                FORMAT, FORMAT_LONG, FORMAT_SMALL -> fields[10].toLong()
+                FORMAT, FORMAT_CUBES, FORMAT_LONG, FORMAT_SMALL -> fields[10].toLong()
                 FORMAT_UNTIMED -> NO_TIME
                 else -> return null
             }
@@ -57,6 +62,11 @@ class SavedGame(
             require(h[1] != 0 && h[2] in 1..maxHearts && h[3] >= 0)
             require(h[8] in 1..MAX_SIDE && h[9] in 1..MAX_SIDE)
             val board = Board(h[8], h[9])
+            if (h[0] == FORMAT_CUBES) {
+                require(Modes.isCube(h[1]))
+                return SavedGame(h[1], h[2], h[3], h[4], elapsed, Difficulty(h[5], h[6], h[7]), board, fields.getOrNull(11) == "1", CubeBoard.decode(body))
+            }
+            require(!Modes.isCube(h[1]))
             if (body.isNotEmpty()) for (part in body.split(";")) {
                 val values = part.split(",")
                 val (id, x, y, dir) = values.take(4).map { it.toInt() }

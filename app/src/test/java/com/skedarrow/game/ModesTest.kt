@@ -50,6 +50,21 @@ class ModesTest {
         assertNotEquals(code(Modes.strict(0)), code(Modes.strict(1)))
     }
 
+    @Test
+    fun cubesHaveTheirOwnNumbersHeartsAndHints() {
+        for (n in listOf(1, 500, CubeLevels.TOTAL)) {
+            val level = Modes.cubeBoard(n)
+            assertTrue(Modes.isCube(level) && Modes.isMode(level))
+            assertFalse(Modes.isZen(level) || Modes.isStrict(level) || Modes.isPicture(level) || Modes.isTimer(level))
+            assertEquals(n, Modes.cubeLevel(level))
+            assertEquals(3, Modes.hearts(level))
+            assertEquals(3, Modes.hints(level))
+        }
+        assertFalse(Modes.isMode(Modes.cubeBoard(0)) || Modes.isMode(Modes.cubeBoard(CubeLevels.TOTAL + 1)))
+        assertEquals(Tier.EASY, Modes.tier(Modes.cubeBoard(1)))
+        assertEquals(Tier.SUPER_EXTREME, Modes.tier(Modes.cubeBoard(CubeLevels.TOTAL)))
+    }
+
     /** Boards in progress are stored under these numbers. */
     @Test
     fun numbersStayTheSameInUpdates() {
@@ -57,6 +72,7 @@ class ModesTest {
         assertEquals(listOf(1_000_005, 2_000_005, 3_000_005, 7_000_005), zen)
         assertEquals(4_000_005, Modes.strict(5))
         assertEquals(5_000_005, Modes.pictureBoard(5))
+        assertEquals(8_000_005, Modes.cubeBoard(5))
         assertEquals(6_100_005, Modes.timer(Tier.MEDIUM, 5))
     }
 

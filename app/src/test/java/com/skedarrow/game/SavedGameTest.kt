@@ -114,4 +114,22 @@ class SavedGameTest {
         )
         for (s in bad) assertNull("accepted: $s", SavedGame.decode(s, 3))
     }
+
+    @Test
+    fun cubesAreStoredToo() {
+        val b = CubeLevels.board(7)
+        val d = Difficulty(b.rounds(), b.free().size, b.count)
+        repeat(20) { b.remove(b.free().first()) }
+        val hint = b.free().first().id
+        val s = SavedGame(Modes.cubeBoard(7), 2, 1, hint, SavedGame.NO_TIME, d, Board(1, 1), true, b).encode()
+        val back = SavedGame.decode(s, 3)!!
+        assertEquals(s, back.encode())
+        assertEquals(b.count, back.cubes!!.count)
+        assertEquals(hint, back.cubes!!.free().first { it.id == hint }.id)
+        // A 3D puzzle without its cubes, and cubes on a normal level, can't be played.
+        assertNull(SavedGame.decode(s.replaceFirst("5,", "4,"), 3))
+        assertNull(SavedGame.decode(s.replaceFirst("${Modes.cubeBoard(7)}", "7"), 3))
+        assertNull(SavedGame.decode(s.dropLast(1), 3))
+        assertNull(SavedGame.decode(s + s.takeLast(5), 3))
+    }
 }

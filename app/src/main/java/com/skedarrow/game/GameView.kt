@@ -18,6 +18,7 @@ import android.os.SystemClock
 import android.util.LruCache
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
@@ -28,6 +29,7 @@ import java.time.ZoneId
 import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -71,7 +73,6 @@ class GameView(context: Context) : View(context) {
         const val PAGE_COLS = 5
         const val PAGE_ROWS = 10
         const val PAGE = PAGE_COLS * PAGE_ROWS
-        const val PAGES = (TOTAL + PAGE - 1) / PAGE
         /** Pages the double arrows turn at once, which is 500 levels. */
         const val PAGE_JUMP = 10
 
@@ -118,6 +119,7 @@ class GameView(context: Context) : View(context) {
         const val NEW_BOARD_ID = 41
         const val ALBUM_ID = 42
         const val TIMER_ID = 43
+        const val CUBES_ID = 44
         const val MONTH_ID = 60 // + month, 1 to 12
         const val TIER_ID = 80 // + position in Tier
         const val PICTURE_ID = 100 // + place in the album
@@ -137,6 +139,7 @@ class GameView(context: Context) : View(context) {
         const val BOARDS = 5
         val FIRST_TIP = "Tap an arrow to send it off the board." to "If another arrow is in its way, you lose a heart."
         val PLANE_TIP = "Paper planes can jump over one piece in their way." to "Two in the way still block them."
+        val CUBE_TIP = "Drag to turn the model. Cubes fly the way they point." to "A dot is on the side that a cube flies towards."
         const val ARROW_ID = 1000
         const val DAY_ID = 3000 // + day of the month
         const val LEVEL_ID = 10_000 // + level number
@@ -152,6 +155,7 @@ class GameView(context: Context) : View(context) {
         val TROPHY_COLORS = intArrayOf(0xFFC77B3B.toInt(), 0xFFA9B4C2.toInt(), 0xFFF2B632.toInt())
         val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
+        const val CUBES_DETAIL = "Turn a model and take it apart."
         const val PICTURES_DETAIL = "Clear the board to reveal a picture."
         const val ZEN_DETAIL = "No hearts, no timer, no hurry."
         const val STRICT_DETAIL = "Super Hard. One wrong tap ends the board."
@@ -201,6 +205,9 @@ class GameView(context: Context) : View(context) {
     private var timerTier = Tier.entries.getOrElse(prefs.getInt("timer_tier", 0)) { Tier.EASY }
     /** Best stars per picture, 0 if it hasn't been cleared. */
     private val pictureStars = IntArray(Pictures.ALL.size) { prefs.getInt("picture_$it", 0) }
+    /** The newest level of the 3D puzzles, and the best stars for each. Index 0 is unused. */
+    private var cubeUnlocked = prefs.getInt("cube_unlocked", 1).coerceIn(1, CubeLevels.TOTAL)
+    private val cubeStars = IntArray(CubeLevels.TOTAL + 1) { prefs.getInt("cube_stars_$it", 0) }
     private var selectedLevel = unlocked
         set(value) {
             field = value
@@ -208,8 +215,8 @@ class GameView(context: Context) : View(context) {
         }
 
     // ---- level loading ----
-    /** A generated level. [board] is never played on directly; each attempt uses a copy. */
-    private class LoadedLevel(val number: Int, val board: Board, val difficulty: Difficulty?)
+    /** A generated level, with a flat [board] or the [cubes] of a 3D puzzle. They are never played on directly; each attempt uses a copy. */
+    private class LoadedLevel(val number: Int, val board: Board?, val difficulty: Difficulty?, val cubes: CubeBoard? = null)
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -263,10 +270,14 @@ class GameView(context: Context) : View(context) {
     private val isStrict get() = Modes.isStrict(level)
     private val isPicture get() = Modes.isPicture(level)
     private val isTimer get() = Modes.isTimer(level)
+    private val isCube get() = Modes.isCube(level)
     private val isMode get() = Modes.isMode(level)
     /** True on a level, which is the only kind of board with a personal best, a win streak and a next one to unlock. */
     private val isLevel get() = !isDaily && !isMode
+    /** The board in play, or null in a 3D puzzle, which has [cubes]. */
     private var board: Board? = null
+    private var cubes: CubeBoard? = null
+    private val piecesLeft get() = cubes?.count ?: board?.count ?: 0
     private var difficulty: Difficulty? = null
     private var hearts = MAX_HEARTS
     private var mistakes = 0
@@ -332,7 +343,7 @@ class GameView(context: Context) : View(context) {
 
     /** The clock runs while the board can be played, and stops with the last arrow, not its animation. */
     private fun syncClock() {
-        clock.running = (isLevel || isTimer) && state == State.PLAYING && !paused && confirm == null && (board?.count ?: 0) > 0
+        clock.running = (isLevel || isTimer) && state == State.PLAYING && !paused && confirm == null && piecesLeft > 0
     }
 
     /** Time left in Timer, in ms. */
@@ -358,6 +369,10 @@ class GameView(context: Context) : View(context) {
     private class Deco(var x: Float, var y: Float, val dir: Dir, val plane: Boolean, val speed: Float, val size: Float)
 
     private val flyers = ArrayList<Flyer>()
+    private val scene = CubeScene()
+    private val cubeFlyers = ArrayList<CubeScene.Flyer>()
+    /** Turns the finished model in the popup after a win. */
+    private val showcase = CubeScene()
     private val particles = ArrayList<Particle>()
     private val decos = ArrayList<Deco>()
     private var shakeId = -1
@@ -404,8 +419,8 @@ class GameView(context: Context) : View(context) {
     private val zoomBtn = RectF()
     private val levelsBtn = RectF()
     private val modesBtn = RectF()
-    /** The rows of the modes screen: Pictures, Zen, Timer, Strict and Trophies. */
-    private val modeRows = List(5) { RectF() }
+    /** The rows of the modes screen: 3D puzzles, Pictures, Zen, Timer, Strict and Trophies. */
+    private val modeRows = List(6) { RectF() }
     private val timerTiers = List(Tier.entries.size) { RectF() }
     /** The months on the trophy screen. */
     private val shelf = RectF()
@@ -430,6 +445,15 @@ class GameView(context: Context) : View(context) {
 
     // ---- level list ----
     private var page = 0
+    /** True if the list shows the 3D puzzles instead of the levels. */
+    private var listsCubes = false
+    private val listTotal get() = if (listsCubes) CubeLevels.TOTAL else TOTAL
+    private val listUnlocked get() = if (listsCubes) cubeUnlocked else unlocked
+    private val lastPage get() = (listTotal - 1) / PAGE
+
+    private fun listStars(n: Int) = if (listsCubes) cubeStars[n] else stars[n]
+
+    private fun listBoard(n: Int) = if (listsCubes) Modes.cubeBoard(n) else n
 
     // ---- daily calendar ----
     /** The month on show. */
@@ -523,7 +547,8 @@ class GameView(context: Context) : View(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         dpScale = resources.displayMetrics.density * uiScale(w, h)
-        flyers.clear() // their paths belong to the old layout
+        flyers.clear()
+        cubeFlyers.clear() // their paths belong to the old layout
         doLayout()
         seedDecos()
         a11y.contentChanged()
@@ -540,6 +565,7 @@ class GameView(context: Context) : View(context) {
 
     /** What new players see on the levels that bring something new, until they clear them. */
     private fun levelTip(): Pair<String, String>? = when {
+        isCube -> CUBE_TIP.takeIf { cubeUnlocked == 1 }
         !isLevel || stars[level] > 0 -> null
         level == 1 -> FIRST_TIP
         level == LevelGenerator.PLANES_FROM -> PLANE_TIP
@@ -567,6 +593,7 @@ class GameView(context: Context) : View(context) {
             camera.layout(0f, areaTop, w, areaBottom, pad + dp(8f), b.cols, b.rows)
         }
         playArea.set(0f, areaTop, w, areaBottom)
+        scene.layout(RectF(dp(8f), areaTop, w - dp(8f), areaBottom))
 
         menuBtn.set(dp(16f), safeTop + dp(20f), dp(16f) + dp(48f), safeTop + dp(68f))
         val rowH = dp(MENU_ROW_DP)
@@ -621,9 +648,12 @@ class GameView(context: Context) : View(context) {
         val calendarHeight = min(pageArea.bottom - calendarTop, pageWidth / 7f * 1.15f * 6f)
         calendarArea.set(pageArea.left, calendarTop, pageArea.right, calendarTop + calendarHeight)
 
+        // On short screens the rows are closer together, so that all of them fit.
+        val modesTop = pageArea.top + dp(4f)
+        val modeStep = min(dp(88f), (h - safeBottom - dp(8f) - modesTop) / modeRows.size)
         modeRows.forEachIndexed { i, r ->
-            val top = pageArea.top + dp(4f + 88f * i)
-            r.set(pageArea.left, top, pageArea.right, top + dp(78f))
+            val top = modesTop + modeStep * i
+            r.set(pageArea.left, top, pageArea.right, top + modeStep - dp(10f))
         }
         val chip = dp(262f / 3f)
         fun chipRect(r: RectF, i: Int, top: Float, height: Float) {
@@ -671,8 +701,13 @@ class GameView(context: Context) : View(context) {
                 }
                 return@execute
             }
-            val b = LevelGenerator.generate(n)
-            val loaded = LoadedLevel(n, b, b.analyze())
+            val loaded = if (Modes.isCube(n)) {
+                val b = CubeLevels.board(Modes.cubeLevel(n))
+                LoadedLevel(n, null, Difficulty(b.rounds(), b.free().size, b.count), b)
+            } else {
+                val b = LevelGenerator.generate(n)
+                LoadedLevel(n, b, b.analyze())
+            }
             main.post {
                 if (released) return@post
                 loading.remove(n)
@@ -696,12 +731,15 @@ class GameView(context: Context) : View(context) {
         pendingLevel = 0
         setup = null
         level = loaded.number
-        board = loaded.board.copy()
+        board = loaded.board?.copy()
+        cubes = loaded.cubes?.copy()
+        cubes?.let(scene::show)
         difficulty = loaded.difficulty
         hearts = Modes.hearts(level)
         mistakes = 0
         hintsLeft = Modes.hints(level)
         flyers.clear()
+        cubeFlyers.clear()
         particles.clear()
         shakeId = -1; flashIds = emptySet(); hintId = -1
         state = State.PLAYING
@@ -742,7 +780,6 @@ class GameView(context: Context) : View(context) {
      * for the main menu, the level is kept for later instead of being on screen at the next launch.
      */
     private fun saveGame(leaving: Boolean = false) {
-        val b = board
         val d = difficulty
         val e = prefs.edit()
         e.remove(SAVED_GAME).remove(OPEN_DAILY)
@@ -751,10 +788,10 @@ class GameView(context: Context) : View(context) {
             if (state == State.PLAYING) e.putLong(OPEN_DAILY, Daily.day(level))
         }
         if (!isDaily && (state == State.PLAYING || state == State.LOST)) e.remove(SAVED_LEVEL + level)
-        if (state == State.PLAYING && b != null && d != null && !isReplay()) {
-            val started = b.count < d.arrows || mistakes > 0 || boughtLife || hintsLeft < Modes.hints(level)
+        if (state == State.PLAYING && (board != null || cubes != null) && d != null && !isReplay()) {
+            val started = piecesLeft < d.arrows || mistakes > 0 || boughtLife || hintsLeft < Modes.hints(level)
             val time = if (timed) clock.elapsed else SavedGame.NO_TIME
-            val saved = SavedGame(level, hearts, hintsLeft, hintId, time, d, b, boughtLife).encode()
+            val saved = SavedGame(level, hearts, hintsLeft, hintId, time, d, board ?: Board(1, 1), boughtLife, cubes).encode()
             if (!isDaily && !leaving) e.putString(SAVED_GAME, saved)
             else if (started) e.putString(if (isDaily) SAVED_DAILY + Daily.day(level) else SAVED_LEVEL + level, saved)
         }
@@ -789,7 +826,7 @@ class GameView(context: Context) : View(context) {
     fun openToday() {
         if (watchingAd || state == State.WON || state == State.LOST) return
         if (state == State.PLAYING) {
-            if ((board?.count ?: 0) == 0) return // about to be cleared
+            if (piecesLeft == 0) return // about to be cleared
             saveGame(leaving = true)
             if (isLevel) selectedLevel = level
         }
@@ -939,6 +976,15 @@ class GameView(context: Context) : View(context) {
 
     private fun albumLabel() = "${pictureStars.count { it > 0 }} of ${Pictures.ALL.size} pictures"
 
+    /** Opens the list of the 3D puzzles, on the page of the one played last or of the newest. */
+    private fun openCubes() {
+        listsCubes = true
+        page = ((if (isCube) Modes.cubeLevel(level) else cubeUnlocked) - 1) / PAGE
+        setup = null
+        state = State.LEVELS
+        loadLevel(Modes.cubeBoard(cubeUnlocked))
+    }
+
     private fun openModes() {
         setup = null
         state = State.MODES
@@ -955,7 +1001,7 @@ class GameView(context: Context) : View(context) {
 
     /** Swaps the Zen board for another one. */
     private fun newBoard() {
-        if ((board?.count ?: 0) == 0) return // about to be cleared
+        if (piecesLeft == 0) return // about to be cleared
         zenBoardDone()
         openLevel(zenBoard())
         zenNext = pickZen(after = zenNow)
@@ -991,9 +1037,9 @@ class GameView(context: Context) : View(context) {
     }
 
     /** True if this attempt can go on with a new life. In Zen, Strict and Timer it can't. */
-    private fun canRevive() = !isMode || isPicture
+    private fun canRevive() = !isMode || isPicture || isCube
 
-    private fun canUseHeart() = (isLevel || isPicture) && freeHearts.held > 0
+    private fun canUseHeart() = (isLevel || isPicture || isCube) && freeHearts.held > 0
 
     /** Carries on with all hearts, as if there had been no mistake. */
     private fun useFreeHeart() {
@@ -1040,7 +1086,7 @@ class GameView(context: Context) : View(context) {
 
     /** Gets the ad ready once the next mistake would be the last. */
     private fun prepareAd() {
-        if (canRevive() && hearts <= 1 && board != null && (state == State.PLAYING || state == State.LOST)) lifeAd?.prepare()
+        if (canRevive() && hearts <= 1 && (board != null || cubes != null) && (state == State.PLAYING || state == State.LOST)) lifeAd?.prepare()
     }
 
     private fun watchAd() {
@@ -1140,10 +1186,13 @@ class GameView(context: Context) : View(context) {
         menuOpen = false
         newBest = false
         flyers.clear()
+        cubeFlyers.clear()
         particles.clear()
         shakeId = -1; flashIds = emptySet()
         level = saved.level
-        board = saved.board
+        board = if (saved.cubes == null) saved.board else null
+        cubes = saved.cubes
+        cubes?.let(scene::show)
         difficulty = saved.difficulty
         hearts = saved.hearts.coerceAtMost(Modes.hearts(level))
         mistakes = Modes.hearts(level) - hearts
@@ -1201,6 +1250,17 @@ class GameView(context: Context) : View(context) {
                 pictureStars[i] = earnedStars
                 e.putInt("picture_$i", earnedStars)
             }
+        } else if (isCube) {
+            val n = Modes.cubeLevel(level)
+            if (n < CubeLevels.TOTAL && n + 1 > cubeUnlocked) {
+                cubeUnlocked = n + 1
+                e.putInt("cube_unlocked", cubeUnlocked)
+            }
+            if (earnedStars > cubeStars[n]) {
+                cubeStars[n] = earnedStars
+                e.putInt("cube_stars_$n", earnedStars)
+            }
+            showcase.show(levels.get(level)?.cubes ?: CubeLevels.board(n))
         } else if (isStrict) {
             heartEarned = freeHearts.won()
             storeHearts()
@@ -1247,12 +1307,13 @@ class GameView(context: Context) : View(context) {
         post { a11y.contentChanged() }
     }
 
-    /** The board after the one that was cleared, or 0 if the album is full. */
+    /** The board after the one that was cleared, or 0 if the album is full or it was the last 3D puzzle. */
     private fun nextBoard() = when {
         isZen -> zenBoard()
         isStrict -> strictBoard()
         isTimer -> timerBoard(Tier.of(level))
         isPicture -> Pictures.next(Modes.picture(level)) { pictureStars[it] > 0 }.let { if (it < 0) 0 else Modes.pictureBoard(it) }
+        isCube -> if (Modes.cubeLevel(level) < CubeLevels.TOTAL) level + 1 else 0
         else -> min(TOTAL, level + 1)
     }
 
@@ -1271,19 +1332,20 @@ class GameView(context: Context) : View(context) {
     }
 
     private fun openLevels() {
+        listsCubes = false
         page = (selectedLevel - 1) / PAGE
         state = State.LEVELS
     }
 
     private fun turnPage(by: Int) {
-        val to = (page + by).coerceIn(0, PAGES - 1)
+        val to = (page + by).coerceIn(0, lastPage)
         if (to == page) return
         page = to
         sfx.click()
         announce("Levels ${pageLevels().first} to ${pageLevels().last}")
     }
 
-    private fun pageLevels() = page * PAGE + 1..min(TOTAL, (page + 1) * PAGE)
+    private fun pageLevels() = page * PAGE + 1..min(listTotal, (page + 1) * PAGE)
 
     /** Where [n] is in the level list. */
     private fun levelRect(n: Int): RectF {
@@ -1369,13 +1431,21 @@ class GameView(context: Context) : View(context) {
         return RectF(x + dp(3f), y + dp(3f), x + w - dp(3f), y + h - dp(3f))
     }
 
+    private val zoomedIn get() = if (isCube) scene.zoom > 1.01f else camera.zoom > 1f
+
+    /** The size up to which the cubes of every model can be zoomed. */
+    private fun largeCube() = dp(64f)
+
     private fun toggleZoom() {
-        if (camera.zoom > 1f) camera.reset() else camera.zoomBy(2f, playArea.centerX(), playArea.centerY())
-        announce(if (camera.zoom > 1f) "Zoomed in" else "Whole board")
+        if (isCube) {
+            scene.stop()
+            if (zoomedIn) scene.whole() else scene.zoomBy(2f / scene.zoom, playArea.centerX(), playArea.centerY(), largeCube())
+        } else if (camera.zoom > 1f) camera.reset() else camera.zoomBy(2f, playArea.centerX(), playArea.centerY())
+        announce(if (zoomedIn) "Zoomed in" else if (isCube) "Whole model" else "Whole board")
     }
 
     /** Boards with small tiles always show the zoom button. */
-    private fun showZoom() = camera.zoom > 1f || (board?.cols ?: 0) >= 10
+    private fun showZoom() = isCube || camera.zoom > 1f || (board?.cols ?: 0) >= 10
 
     private fun arrowAt(x: Float, y: Float): Arrow? =
         board?.get(floor((x - boardLeft) / cell).toInt(), floor((y - boardTop) / cell).toInt())
@@ -1395,7 +1465,7 @@ class GameView(context: Context) : View(context) {
             if (shakeId == a.id) shakeId = -1
             if (haptics.enabled) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             if (a.plane) sfx.whoosh() else sfx.pop()
-            if (b.count > 0) announce("${if (ahead.isEmpty()) "Escaped" else "Jumped and escaped"}. ${arrowsLeft(b)}")
+            if (b.count > 0) announce("${if (ahead.isEmpty()) "Escaped" else "Jumped and escaped"}. ${arrowsLeft()}")
         } else {
             shakeId = a.id; shakeStart = now
             flashIds = ahead.map { it.id }.toSet(); flashStart = now
@@ -1412,27 +1482,65 @@ class GameView(context: Context) : View(context) {
                 announce("Blocked. 2 seconds lost, ${spokenTime(remaining())} left.")
                 return
             }
-            hearts--
-            mistakes++
-            haptics.wrong()
-            if (hearts > 0) sfx.blocked()
-            if (hearts <= 0) {
-                sfx.lose()
-                state = State.LOST
-                stateChangedAt = now
-                saveGame()
-                // Stored as ended until the player carries on, so closing the app here doesn't save it.
-                if (countsForStreak()) prefs.edit().putInt("win_streak", 0).apply()
-            }
-            prepareAd()
-            announce(
-                "Blocked by ${ahead.joinToString(" and ") { "row ${it.y + 1}, column ${it.x + 1}" }}. " +
-                    if (hearts > 0) heartsLabel() else overlayLabel()
-            )
+            loseHeart("Blocked by ${ahead.joinToString(" and ") { "row ${it.y + 1}, column ${it.x + 1}" }}", now)
         }
     }
 
+    /** After a tap on a piece that is blocked. [why] is what the screen reader says. */
+    private fun loseHeart(why: String, now: Long) {
+        hearts--
+        mistakes++
+        haptics.wrong()
+        if (hearts > 0) sfx.blocked()
+        if (hearts <= 0) {
+            sfx.lose()
+            state = State.LOST
+            stateChangedAt = now
+            saveGame()
+            // Stored as ended until the player carries on, so closing the app here doesn't save it.
+            if (countsForStreak()) prefs.edit().putInt("win_streak", 0).apply()
+        }
+        prepareAd()
+        announce("$why. " + if (hearts > 0) heartsLabel() else overlayLabel())
+    }
+
+    private fun tapCube(x: Float, y: Float, now: Long) {
+        val b = cubes ?: return
+        val q = scene.pick(x, y) ?: return
+        val ahead = b.blocker(q)
+        if (ahead == null) {
+            val at = scene.at(q)
+            b.remove(q)
+            cubeFlyers += CubeScene.Flyer(q, now)
+            burst(at.x, at.y, CubeArt.COLORS[q.color], now, 10)
+            if (hintId == q.id) hintId = -1
+            if (shakeId == q.id) shakeId = -1
+            if (haptics.enabled) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            sfx.pop()
+            if (b.count > 0) announce("Escaped. ${arrowsLeft()}")
+        } else {
+            shakeId = q.id; shakeStart = now
+            flashIds = setOf(ahead.id); flashStart = now
+            loseHeart("Blocked by another cube", now)
+        }
+    }
+
+    /** Marks a cube that can leave, and turns the model until its direction can be seen. Tapping Hint again only turns back to it. */
+    private fun hintCube(b: CubeBoard, now: Long) {
+        var hint = b.cubes().firstOrNull { it.id == hintId }
+        if (hint == null) {
+            if (hintsLeft <= 0) return
+            hint = scene.choose(b.free().shuffled(fx)) ?: return
+            hintId = hint.id
+            hintsLeft--
+        }
+        hintStart = now
+        scene.lookAt(hint, now)
+        announce("Hint: a cube that can leave")
+    }
+
     private fun useHint(now: Long) {
+        cubes?.let { hintCube(it, now); return }
         val b = board ?: return
         if ((hintsLeft <= 0 && !isZen) || hintId >= 0) return
         val free = b.freeArrows().filter { a -> flyers.none { it.arrow === a } }
@@ -1465,13 +1573,15 @@ class GameView(context: Context) : View(context) {
             state == State.DAILY -> state = calendarFrom
             setup != null -> setup = null
             state == State.TROPHIES || state == State.ALBUM -> openModes()
+            state == State.LEVELS && listsCubes -> openModes()
             state == State.LEVELS || state == State.MODES -> state = State.MENU
             confirm != null -> confirm = null
             paused -> paused = false
             // With no arrows left, the last one is flying off and the level is about to be cleared.
-            state == State.PLAYING -> if ((board?.count ?: 0) > 0) { paused = true; announce(overlayLabel()) }
+            state == State.PLAYING -> if (piecesLeft > 0) { paused = true; announce(overlayLabel()) }
             isDaily -> leaveResult { finishDaily() }
             isPicture -> leaveResult { openAlbum() }
+            isCube -> leaveResult { openCubes() }
             isMode -> leaveResult { openModes() }
             state == State.LOST && streakAtRisk() -> ask(Confirm.GIVE_UP)
             else -> leaveResult {
@@ -1537,12 +1647,12 @@ class GameView(context: Context) : View(context) {
      */
     private fun leaveLevel() {
         when {
-            (board?.count ?: 0) == 0 -> return // the last arrow is flying off, so the level is about to be cleared
+            piecesLeft == 0 -> return // the last arrow is flying off, so the level is about to be cleared
             isDaily -> { leaveDaily(); return }
         }
         saveGame(leaving = true)
         confirm = null
-        if (isPicture) openAlbum() else if (isMode) openModes() else { selectedLevel = level; state = State.MENU }
+        if (isPicture) openAlbum() else if (isCube) openCubes() else if (isMode) openModes() else { selectedLevel = level; state = State.MENU }
         menuOpen = false
         paused = false
     }
@@ -1562,6 +1672,10 @@ class GameView(context: Context) : View(context) {
     private var focusY = 0f
     /** Average distance of the fingers from their middle, 0 for a single finger. */
     private var span = 0f
+    /** The angle between two fingers, to turn a 3D puzzle with them. */
+    private var twist = 0f
+    /** How fast the finger moves over a 3D puzzle, or null once a second finger was used. */
+    private var speed: VelocityTracker? = null
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     /** The arrow being held down, whose path is shown. */
@@ -1607,14 +1721,20 @@ class GameView(context: Context) : View(context) {
                 downs[e.getPointerId(i)] = PointF(e.x, e.y)
                 if (gesture == Gesture.NONE) handleTap(e.x, e.y)
                 hideGuide()
+                if (gesture == Gesture.BOARD && isCube) {
+                    scene.stop()
+                    speed = VelocityTracker.obtain().apply { addMovement(e) }
+                }
                 if (gesture == Gesture.BOARD) postDelayed(showGuide, HOLD_MS)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 removeCallbacks(showGuide)
                 downs[e.getPointerId(i)] = PointF(e.getX(i), e.getY(i))
                 trackFingers(e)
+                dropSpeed()
             }
             MotionEvent.ACTION_MOVE -> {
+                speed?.addMovement(e)
                 if (gesture == Gesture.BOARD && guide == null) dragBoard(e)
             }
             MotionEvent.ACTION_POINTER_UP -> {
@@ -1637,15 +1757,30 @@ class GameView(context: Context) : View(context) {
                 } else {
                     liftFinger(e.getPointerId(i))
                 }
+                if (dragging && isCube && boardActive()) speed?.run {
+                    computeCurrentVelocity(1)
+                    scene.spin(xVelocity * perPixel() * 0.6f, yVelocity * perPixel() * 0.6f)
+                    invalidate()
+                }
+                dropSpeed()
                 if (dragging) a11y.contentChanged()
                 gesture = Gesture.NONE
             }
             MotionEvent.ACTION_CANCEL -> {
                 gesture = Gesture.NONE
                 hideGuide()
+                dropSpeed()
             }
         }
         return true
+    }
+
+    /** How far a 3D puzzle turns for each pixel. */
+    private fun perPixel() = 3.2f / min(width, height).coerceAtLeast(1)
+
+    private fun dropSpeed() {
+        speed?.recycle()
+        speed = null
     }
 
     private fun downX(e: MotionEvent) = downs[e.getPointerId(0)]?.x ?: e.x
@@ -1667,6 +1802,7 @@ class GameView(context: Context) : View(context) {
         focusY = fingers.map { e.getY(it) }.average().toFloat()
         span = if (fingers.size < 2) 0f
         else fingers.map { hypot(e.getX(it) - focusX, e.getY(it) - focusY) }.average().toFloat()
+        twist = if (fingers.size < 2) 0f else atan2(e.getY(fingers[1]) - e.getY(fingers[0]), e.getX(fingers[1]) - e.getX(fingers[0]))
     }
 
     private fun dragBoard(e: MotionEvent) {
@@ -1677,7 +1813,7 @@ class GameView(context: Context) : View(context) {
                 val dx = e.getX(it) - from.x
                 val dy = e.getY(it) - from.y
                 // With the whole board in view there's nothing to drag, so a tap may slide within its tile.
-                val limit = if (e.pointerCount == 1 && camera.zoom == 1f) max(touchSlop.toFloat(), cell * 0.6f) else touchSlop.toFloat()
+                val limit = if (e.pointerCount == 1 && camera.zoom == 1f && !isCube) max(touchSlop.toFloat(), cell * 0.6f) else touchSlop.toFloat()
                 hypot(dx, dy) > limit
             }
             trackFingers(e)
@@ -1686,7 +1822,25 @@ class GameView(context: Context) : View(context) {
         val oldX = focusX
         val oldY = focusY
         val oldSpan = span
+        val oldTwist = twist
         trackFingers(e)
+        if (isCube) {
+            val dx = focusX - oldX
+            val dy = focusY - oldY
+            if (oldSpan > 0f && span > 0f) {
+                // Two fingers do it all at once: spread to zoom, twist to turn, and move to push a large model around.
+                scene.zoomBy(span / oldSpan, focusX, focusY, largeCube())
+                var by = twist - oldTwist
+                if (by > PI) by -= 2 * PI.toFloat()
+                if (by < -PI) by += 2 * PI.toFloat()
+                scene.roll(by)
+                if (zoomedIn) scene.pan(dx, dy) else scene.turn(dx * perPixel(), dy * perPixel())
+            } else {
+                scene.turn(dx * perPixel(), dy * perPixel())
+            }
+            invalidate()
+            return
+        }
         camera.pan(focusX - oldX, focusY - oldY)
         if (oldSpan > 0f && span > 0f) camera.zoomBy(span / oldSpan, focusX, focusY)
         invalidate()
@@ -1723,15 +1877,15 @@ class GameView(context: Context) : View(context) {
                 onDisplay(homePoints, x, y) -> toggleTip(Tip.POINTS, openTip)
             }
             State.LEVELS -> when {
-                menuBtn.contains(x, y) -> { sfx.click(); state = State.MENU }
+                menuBtn.contains(x, y) -> { sfx.click(); onBack() }
                 prevPageBtn.contains(x, y) -> turnPage(-1)
                 nextPageBtn.contains(x, y) -> turnPage(1)
                 jumpBackBtn.contains(x, y) -> turnPage(-PAGE_JUMP)
                 jumpAheadBtn.contains(x, y) -> turnPage(PAGE_JUMP)
-                else -> pageLevels().firstOrNull { it <= unlocked && levelRect(it).contains(x, y) }?.let {
+                else -> pageLevels().firstOrNull { it <= listUnlocked && levelRect(it).contains(x, y) }?.let {
                     sfx.click()
-                    selectedLevel = it
-                    openLevel(it)
+                    if (!listsCubes) selectedLevel = it
+                    openLevel(listBoard(it))
                 }
             }
             State.MODES -> when {
@@ -1743,11 +1897,12 @@ class GameView(context: Context) : View(context) {
                     }
                 }
                 menuBtn.contains(x, y) -> { sfx.click(); onBack() }
-                modeRows[0].contains(x, y) -> { sfx.click(); openAlbum() }
-                modeRows[1].contains(x, y) -> { sfx.click(); openLevel(zenBoard()) }
-                modeRows[2].contains(x, y) -> { sfx.click(); openSetup(Setup.TIMER) }
-                modeRows[3].contains(x, y) -> { sfx.click(); openSetup(Setup.STRICT) }
-                modeRows[4].contains(x, y) -> { sfx.click(); openTrophies() }
+                modeRows[0].contains(x, y) -> { sfx.click(); openCubes() }
+                modeRows[1].contains(x, y) -> { sfx.click(); openAlbum() }
+                modeRows[2].contains(x, y) -> { sfx.click(); openLevel(zenBoard()) }
+                modeRows[3].contains(x, y) -> { sfx.click(); openSetup(Setup.TIMER) }
+                modeRows[4].contains(x, y) -> { sfx.click(); openSetup(Setup.STRICT) }
+                modeRows[5].contains(x, y) -> { sfx.click(); openTrophies() }
             }
             State.ALBUM -> when {
                 menuBtn.contains(x, y) -> { sfx.click(); onBack() }
@@ -1830,7 +1985,7 @@ class GameView(context: Context) : View(context) {
                 pauseBtn.contains(x, y) -> { sfx.click(); if (isZen) newBoard() else paused = true }
                 restartBtn.contains(x, y) -> { sfx.click(); ask(Confirm.RESTART) }
                 showsGameWins() && gameWins.contains(x, y) -> toggleTip(Tip.WINS, openTip)
-                playArea.contains(x, y) -> tapBoard(x, y, now)
+                playArea.contains(x, y) -> if (isCube) tapCube(x, y, now) else tapBoard(x, y, now)
             }
             State.WON, State.LOST -> if (now - stateChangedAt > 450 && !watchingAd) {
                 when {
@@ -1850,7 +2005,7 @@ class GameView(context: Context) : View(context) {
                         if (state == State.LOST) giveUp()
                         leaveResult {
                             val next = nextBoard()
-                            if (state != State.WON) startLevel(level) else if (next > 0) openLevel(next) else openAlbum()
+                            if (state != State.WON) startLevel(level) else if (next > 0) openLevel(next) else if (isCube) openCubes() else openAlbum()
                         }
                     }
                     state == State.LOST && canSkip() -> when {
@@ -1898,9 +2053,11 @@ class GameView(context: Context) : View(context) {
     @Suppress("DEPRECATION")
     private fun announce(message: String) = announceForAccessibility(message)
 
-    private fun arrowsLeft(b: Board) = "${b.count} left"
+    private fun arrowsLeft() = "$piecesLeft left"
 
     private fun clearedLabel() = "${stars.count { it > 0 }} of $TOTAL cleared"
+
+    private fun cubesLabel() = "${cubeStars.count { it > 0 }} of ${CubeLevels.TOTAL} cleared"
 
     private fun heartsLabel() = if (hearts == 1) "1 heart left" else "$hearts hearts left"
 
@@ -1908,10 +2065,11 @@ class GameView(context: Context) : View(context) {
         "${a.dir.name.lowercase()} ${if (a.plane) "paper plane" else "arrow"}, row ${a.y + 1}, column ${a.x + 1}"
 
     private fun statusLabel(): String {
-        val b = board ?: return ""
+        val b = board
+        if (b == null && cubes == null) return ""
         val lives = if (isZen) "" else if (isTimer) "${spokenTime(remaining())} left on the clock. " else "${heartsLabel()}. "
-        return "${levelName()}${if (tierLabel().isEmpty()) "" else ", ${tierLabel()}"}. ${arrowsLeft(b)}. $lives" +
-            "Board has ${b.rows} rows and ${b.cols} columns. ${spokenTimes()}"
+        return "${levelName()}${if (tierLabel().isEmpty()) "" else ", ${tierLabel()}"}. ${arrowsLeft()}. $lives" +
+            (if (b == null) "Drag to turn the model. " else "Board has ${b.rows} rows and ${b.cols} columns. ") + spokenTimes()
     }
 
     private fun levelName() = when {
@@ -1919,6 +2077,7 @@ class GameView(context: Context) : View(context) {
         isZen -> "Zen"
         isStrict -> "Strict"
         isTimer -> "Timer"
+        isCube -> "3D puzzle ${Modes.cubeLevel(level)}"
         // The name stays a surprise until the picture has been cleared.
         isPicture -> if (pictureStars[Modes.picture(level)] > 0) picture().name else "Picture ${Pictures.number(Modes.picture(level))}"
         else -> "Level $level"
@@ -1980,6 +2139,7 @@ class GameView(context: Context) : View(context) {
     /** Below the title when the hearts have run out. */
     private fun lostLines() =
         if (isStrict) "Your wins are safe:" to "${strictProgress()}."
+        else if (isCube) "A cube is blocked by any other one" to "on its way out, even far away."
         else if (streakAtRisk()) "Get a new life to keep your" to "win streak of ${winStreak.current}."
         else "Hold an arrow to see its" to "path before you tap it."
 
@@ -1995,9 +2155,11 @@ class GameView(context: Context) : View(context) {
     private fun winsLabel() = "Win streak ${winStreak.current}, best ${winStreak.best}"
 
     /** For the top of the level list. */
+    private fun listDetail() = if (listsCubes) cubesLabel() else levelsDetail()
+
     private fun levelsDetail() = clearedLabel() + if (winStreak.best > 0) "  ·  best win streak ${winStreak.best}" else ""
 
-    private fun mainMenuLabel() = if (isDaily) "Calendar" else if (isPicture) "Album" else if (isMode) "Modes" else "Main menu"
+    private fun mainMenuLabel() = if (isDaily) "Calendar" else if (isPicture) "Album" else if (isCube) "3D puzzles" else if (isMode) "Modes" else "Main menu"
 
     /** What a daily puzzle earned, for example "+1 point". */
     private fun earnedLabel() = when {
@@ -2017,8 +2179,9 @@ class GameView(context: Context) : View(context) {
 
     private fun overlayLabel() = when {
         state == State.WON && isPicture -> "${picture().name} cleared. $earnedStars of 3 stars. ${albumLabel()}"
+        state == State.WON && isCube -> "${cubeName()}. ${levelName()} cleared. $earnedStars of 3 stars. ${cubesLabel()}"
         state == State.WON && isTimer -> "Timer board cleared with ${spokenTime(remaining())} left."
-        state == State.LOST && isTimer && confirm == null -> "Time's up. ${board?.count ?: 0} pieces left."
+        state == State.LOST && isTimer && confirm == null -> "Time's up. $piecesLeft pieces left."
         state == State.WON && isMode -> "${wonTitle()} ${levelName()} board cleared. ${if (isStrict) "${strictProgress()}. You have ${heartsHeld()}." else ""}"
         state == State.WON && isDaily ->
             "${newTrophy?.let { "${it.label} trophy! " } ?: ""}${levelName()} cleared. ${streakLabel(Daily.today())}. $earnedStars of 3 stars. ${earnedLabel()}. You have ${pointsLabel()}."
@@ -2030,10 +2193,13 @@ class GameView(context: Context) : View(context) {
         else -> "Paused. ${statusLabel()}"
     }
 
+    private fun cubeName() = CubeLevels.model(Modes.cubeLevel(level)).name
+
     private fun wonTitle() = when {
         newTrophy != null -> "${newTrophy!!.label.uppercase()} TROPHY!"
         heartEarned -> "FREE HEART!"
         isPicture -> picture().name.uppercase() + "!"
+        isCube -> cubeName().uppercase() + "!"
         else -> "CLEARED!"
     }
 
@@ -2080,29 +2246,29 @@ class GameView(context: Context) : View(context) {
             items += A11yItem(WINS_ID, winsLabel(), homeWins)
             items += A11yItem(DAILY_ID, "Daily puzzle. ${dailyDetail()}", dailyBtn)
             items += A11yItem(LEVELS_ID, "All levels. ${clearedLabel()}", levelsBtn)
-            items += A11yItem(MODES_ID, "Modes. Pictures, Zen, Timer, Strict and Trophies", modesBtn)
+            items += A11yItem(MODES_ID, "Modes. 3D puzzles, Pictures, Zen, Timer, Strict and Trophies", modesBtn)
             return items
         }
 
         if (state == State.LEVELS) {
             items += A11yItem(MENU_ID, "Back", menuBtn)
             items += A11yItem(
-                STATUS_ID, "Levels ${pageLevels().first} to ${pageLevels().last}. ${levelsDetail()}",
+                STATUS_ID, "${if (listsCubes) "3D puzzles" else "Levels"} ${pageLevels().first} to ${pageLevels().last}. ${listDetail()}",
                 RectF(menuBtn.right + dp(8f), menuBtn.top, w - dp(8f), menuBtn.bottom), clickable = false
             )
             for (n in pageLevels()) {
                 val result = when {
-                    n > unlocked -> "locked"
-                    inProgress(n) -> "in progress"
-                    stars[n] == 0 -> "not cleared"
-                    else -> "${stars[n]} of 3 stars"
+                    n > listUnlocked -> "locked"
+                    inProgress(listBoard(n)) -> "in progress"
+                    listStars(n) == 0 -> "not cleared"
+                    else -> "${listStars(n)} of 3 stars"
                 }
-                items += A11yItem(LEVEL_ID + n, "Level $n, ${Tier.of(n).label}, $result", levelRect(n), enabled = n <= unlocked)
+                items += A11yItem(LEVEL_ID + n, "Level $n, ${Tier.of(listBoard(n)).label}, $result", levelRect(n), enabled = n <= listUnlocked)
             }
             items += A11yItem(PREV_PAGE_ID, "Previous levels", prevPageBtn, enabled = page > 0)
-            items += A11yItem(NEXT_PAGE_ID, "Next levels", nextPageBtn, enabled = page < PAGES - 1)
+            items += A11yItem(NEXT_PAGE_ID, "Next levels", nextPageBtn, enabled = page < lastPage)
             items += A11yItem(JUMP_BACK_ID, "Back ${PAGE_JUMP * PAGE} levels", jumpBackBtn, enabled = page > 0)
-            items += A11yItem(JUMP_AHEAD_ID, "Ahead ${PAGE_JUMP * PAGE} levels", jumpAheadBtn, enabled = page < PAGES - 1)
+            items += A11yItem(JUMP_AHEAD_ID, "Ahead ${PAGE_JUMP * PAGE} levels", jumpAheadBtn, enabled = page < lastPage)
             return items
         }
 
@@ -2152,11 +2318,12 @@ class GameView(context: Context) : View(context) {
                 RectF(menuBtn.right + dp(8f), menuBtn.top, w - dp(8f), menuBtn.bottom), clickable = false
             )
             if (modes) {
-                items += A11yItem(ALBUM_ID, "Pictures. $PICTURES_DETAIL", modeRows[0])
-                items += A11yItem(ZEN_ID, "Zen. $ZEN_DETAIL", modeRows[1])
-                items += A11yItem(TIMER_ID, "Timer. $TIMER_DETAIL", modeRows[2])
-                items += A11yItem(STRICT_ID, "Strict. $STRICT_DETAIL ${strictProgress()}.", modeRows[3])
-                items += A11yItem(TROPHIES_ID, "Trophies. This month: ${trophyDetail(Daily.month(Daily.today()))}", modeRows[4])
+                items += A11yItem(CUBES_ID, "3D puzzles. $CUBES_DETAIL ${cubesLabel()}.", modeRows[0])
+                items += A11yItem(ALBUM_ID, "Pictures. $PICTURES_DETAIL", modeRows[1])
+                items += A11yItem(ZEN_ID, "Zen. $ZEN_DETAIL", modeRows[2])
+                items += A11yItem(TIMER_ID, "Timer. $TIMER_DETAIL", modeRows[3])
+                items += A11yItem(STRICT_ID, "Strict. $STRICT_DETAIL ${strictProgress()}.", modeRows[4])
+                items += A11yItem(TROPHIES_ID, "Trophies. This month: ${trophyDetail(Daily.month(Daily.today()))}", modeRows[5])
                 return items
             }
             items += A11yItem(PREV_PAGE_ID, "Previous year", prevMonthBtn, enabled = canShowYear(trophyYear - 1))
@@ -2225,6 +2392,7 @@ class GameView(context: Context) : View(context) {
                 confirm != null -> "Keep playing"
                 state == State.WON && isDaily -> "Calendar"
                 state == State.WON && isPicture -> if (nextBoard() > 0) "Next picture" else "Album"
+                state == State.WON && isCube -> if (nextBoard() > 0) "Next puzzle" else "3D puzzles"
                 state == State.WON && isMode -> "Next board"
                 state == State.WON -> if (level < TOTAL) "Next level" else "Play again"
                 state == State.LOST -> "Try again"
@@ -2273,7 +2441,7 @@ class GameView(context: Context) : View(context) {
             RectF(menuBtn.right + dp(8f), menuBtn.top, w - dp(8f), menuBtn.bottom), clickable = false
         )
         levelTip()?.let { (first, second) -> items += A11yItem(TIP_ID, "$first $second", tipRect, clickable = false) }
-        if (showZoom()) items += A11yItem(ZOOM_ID, if (camera.zoom > 1f) "Show whole board" else "Zoom in", zoomBtn)
+        if (showZoom()) items += A11yItem(ZOOM_ID, if (zoomedIn) (if (isCube) "Show whole model" else "Show whole board") else "Zoom in", zoomBtn)
         board?.arrows()?.forEach { a ->
             val left = boardLeft + cell * a.x
             val top = boardTop + cell * a.y
@@ -2283,6 +2451,10 @@ class GameView(context: Context) : View(context) {
             if (playArea.contains(bounds.centerX(), bounds.centerY()) && bounds.intersect(playArea)) {
                 items += A11yItem(ARROW_ID + a.id, arrowLabel(a) + hint, bounds)
             }
+        }
+        if (isCube) for ((q, at) in scene.visible()) {
+            val hint = if (q.id == hintId) ", hint, safe to tap" else ""
+            items += A11yItem(ARROW_ID + q.id, "Cube, flies ${scene.way(q)}$hint", RectF(at.x - dp(12f), at.y - dp(12f), at.x + dp(12f), at.y + dp(12f)))
         }
         items += A11yItem(HINT_ID, if (isZen) "Hint" else "Hint, $hintsLeft left", hintBtn, enabled = hintsLeft > 0 || isZen)
         if (isZen) items += A11yItem(NEW_BOARD_ID, "New board", pauseBtn) else items += A11yItem(PAUSE_BUTTON_ID, "Pause", pauseBtn)
@@ -2308,7 +2480,7 @@ class GameView(context: Context) : View(context) {
             State.MODES -> drawModes(canvas)
             State.TROPHIES -> drawTrophies(canvas)
             State.ALBUM -> drawAlbum(canvas)
-            else -> drawGame(canvas, now)
+            else -> drawGame(canvas, now, dt)
         }
         updateAndDrawParticles(canvas, now, dt)
 
@@ -2323,7 +2495,7 @@ class GameView(context: Context) : View(context) {
     }
 
     private fun needsAnimation(now: Long): Boolean =
-        state == State.MENU || flyers.isNotEmpty() || particles.isNotEmpty() || (hintId >= 0 && !paused) ||
+        state == State.MENU || flyers.isNotEmpty() || cubeFlyers.isNotEmpty() || (isCube && (state == State.WON || (state == State.PLAYING && scene.moving))) || particles.isNotEmpty() || (hintId >= 0 && !paused) ||
             now - shakeStart < 500 || now - flashStart < 700 || now - levelStart < 1500 ||
             now - stateChangedAt < 700
 
@@ -2551,16 +2723,17 @@ class GameView(context: Context) : View(context) {
     // ---------------- level list ----------------
 
     private fun drawLevels(c: Canvas) {
-        drawListHeader(c, "ALL LEVELS", levelsDetail())
+        drawListHeader(c, if (listsCubes) "3D PUZZLES" else "ALL LEVELS", listDetail())
         for (n in pageLevels()) {
-            drawCell(c, levelRect(n), n, Tier.of(n), stars[n], open = n <= unlocked, current = n == unlocked, started = inProgress(n))
+            val board = listBoard(n)
+            drawCell(c, levelRect(n), n, Tier.of(board), listStars(n), open = n <= listUnlocked, current = n == listUnlocked, started = inProgress(board))
         }
 
         drawChevron(c, prevPageBtn.centerX(), prevPageBtn.centerY(), -1, page > 0)
-        drawChevron(c, nextPageBtn.centerX(), nextPageBtn.centerY(), 1, page < PAGES - 1)
+        drawChevron(c, nextPageBtn.centerX(), nextPageBtn.centerY(), 1, page < lastPage)
         for (dx in floatArrayOf(-5f, 5f)) {
             drawChevron(c, jumpBackBtn.centerX() + dp(dx), jumpBackBtn.centerY(), -1, page > 0)
-            drawChevron(c, jumpAheadBtn.centerX() + dp(dx), jumpAheadBtn.centerY(), 1, page < PAGES - 1)
+            drawChevron(c, jumpAheadBtn.centerX() + dp(dx), jumpAheadBtn.centerY(), 1, page < lastPage)
         }
         text.color = theme.text
         text.textSize = dp(18f)
@@ -2694,24 +2867,46 @@ class GameView(context: Context) : View(context) {
     private fun drawModes(c: Canvas) {
         drawListHeader(c, "MODES", "Another way to play")
 
-        drawMode(c, 0, "PICTURES", PICTURES_DETAIL) { x, y ->
+        drawMode(c, 0, "3D PUZZLES", CUBES_DETAIL) { x, y -> drawCubeIcon(c, x, y, dp(17f)) }
+        drawMode(c, 1, "PICTURES", PICTURES_DETAIL) { x, y ->
             // The last picture that was played if it's cleared, another cleared one, or the first one as a shadow
             val last = if (lastPicture >= 0 && pictureStars[lastPicture] > 0) lastPicture else pictureStars.indexOfLast { it > 0 }
             tmpRect.set(x - dp(22f), y - dp(24f), x + dp(22f), y + dp(24f))
             drawPicture(c, if (last < 0) Pictures.ORDER[0] else last, tmpRect, shadow = last < 0)
         }
-        drawMode(c, 1, "ZEN", if (pendingLevel != 0 && pendingLevel == zenNow) "Loading…" else ZEN_DETAIL) { x, y ->
+        drawMode(c, 2, "ZEN", if (pendingLevel != 0 && pendingLevel == zenNow) "Loading…" else ZEN_DETAIL) { x, y ->
             stroke.color = theme.accent
             stroke.strokeWidth = dp(4.5f)
             stroke.strokeCap = Paint.Cap.ROUND
             tmpRect.set(x - dp(15f), y - dp(15f), x + dp(15f), y + dp(15f))
             c.drawArc(tmpRect, -60f, 310f, false, stroke)
         }
-        drawMode(c, 2, "TIMER", TIMER_DETAIL) { x, y -> drawClock(c, x, y, dp(15f), theme.text) }
-        drawMode(c, 3, "STRICT", strictProgress()) { x, y -> drawHeart(c, x, y, dp(16f), theme.danger) }
+        drawMode(c, 3, "TIMER", TIMER_DETAIL) { x, y -> drawClock(c, x, y, dp(15f), theme.text) }
+        drawMode(c, 4, "STRICT", strictProgress()) { x, y -> drawHeart(c, x, y, dp(16f), theme.danger) }
         val month = Daily.month(Daily.today())
-        drawMode(c, 4, "TROPHIES", trophyDetail(month)) { x, y -> drawTrophy(c, x, y, dp(18f), dailyLog.trophy(month)) }
+        drawMode(c, 5, "TROPHIES", trophyDetail(month)) { x, y -> drawTrophy(c, x, y, dp(18f), dailyLog.trophy(month)) }
         setup?.let { drawSetup(c, it) }
+    }
+
+    /** A cube seen from a corner. */
+    private fun drawCubeIcon(c: Canvas, x: Float, y: Float, r: Float) {
+        val w = r * 0.87f
+        for ((i, color) in intArrayOf(CubeArt.COLORS[2], CubeArt.COLORS[0], CubeArt.COLORS[6]).withIndex()) {
+            tmpPath.rewind()
+            tmpPath.moveTo(x, y)
+            when (i) {
+                0 -> { tmpPath.lineTo(x - w, y - r / 2); tmpPath.lineTo(x, y - r); tmpPath.lineTo(x + w, y - r / 2) }
+                1 -> { tmpPath.lineTo(x - w, y - r / 2); tmpPath.lineTo(x - w, y + r / 2); tmpPath.lineTo(x, y + r) }
+                else -> { tmpPath.lineTo(x + w, y - r / 2); tmpPath.lineTo(x + w, y + r / 2); tmpPath.lineTo(x, y + r) }
+            }
+            tmpPath.close()
+            fill.color = color
+            c.drawPath(tmpPath, fill)
+            stroke.color = theme.panel
+            stroke.strokeWidth = dp(1.5f)
+            stroke.strokeJoin = Paint.Join.ROUND
+            c.drawPath(tmpPath, stroke)
+        }
     }
 
     private inline fun drawMode(c: Canvas, i: Int, title: String, detail: String, icon: (Float, Float) -> Unit) {
@@ -2994,8 +3189,8 @@ class GameView(context: Context) : View(context) {
 
     // ---------------- game ----------------
 
-    private fun drawGame(c: Canvas, now: Long) {
-        val b = board ?: return
+    private fun drawGame(c: Canvas, now: Long, dt: Float) {
+        if (board == null && cubes == null) return
         val w = width.toFloat()
 
         // HUD
@@ -3013,7 +3208,7 @@ class GameView(context: Context) : View(context) {
         text.color = theme.muted
         text.textSize = dp(13f)
         // Draw "N left · " in grey and the difficulty in its own colour, centred together.
-        val sub = arrowsLeft(b) + if (tierLabel().isEmpty()) "" else "  ·  "
+        val sub = arrowsLeft() + if (tierLabel().isEmpty()) "" else "  ·  "
         val full = sub + tierLabel()
         fitText(full, hudWidth)
         val startX = w / 2f - text.measureText(full) / 2f
@@ -3072,6 +3267,25 @@ class GameView(context: Context) : View(context) {
             drawCentered(c, levelTip.second, w / 2f, tipRect.top + dp(37f))
         }
 
+        board?.let { drawBoard(c, it, now) } ?: drawCubes(c, now, dt)
+
+        // Bottom buttons
+        drawButton(c, hintBtn, if (isZen) "HINT" else "HINT  $hintsLeft", if (hintsLeft > 0 || isZen) theme.gold else theme.dot, Theme.GLYPH, dp(18f))
+        drawButton(c, pauseBtn, if (isZen) "NEW" else "PAUSE", theme.panel, theme.text, dp(18f))
+        drawButton(c, restartBtn, "RESTART", theme.panel, theme.text, dp(18f))
+        if (tip == Tip.WINS && boardActive()) drawWinsTip(c, w - dp(34f), gameWins.bottom - dp(6f))
+
+        if (state == State.PLAYING && piecesLeft == 0 && flyers.isEmpty() && cubeFlyers.isEmpty()) win(now)
+        if (isTimer && clock.running && remaining() == 0L) timeUp(now)
+
+        val asking = confirm
+        if (asking != null) drawConfirm(c, asking)
+        else if (state == State.WON || state == State.LOST) drawOverlay(c, now)
+        else if (state == State.PLAYING && paused) drawPaused(c)
+        if (state == State.PLAYING && menuOpen) drawDropdown(c)
+    }
+
+    private fun drawBoard(c: Canvas, b: Board, now: Long) {
         // Board panel with a dot at each cell. A zoomed board stays inside its area.
         val zoomed = camera.zoom > 1f
         if (zoomed) {
@@ -3153,21 +3367,37 @@ class GameView(context: Context) : View(context) {
         }
 
         if (zoomed) c.restore()
+    }
 
-        // Bottom buttons
-        drawButton(c, hintBtn, if (isZen) "HINT" else "HINT  $hintsLeft", if (hintsLeft > 0 || isZen) theme.gold else theme.dot, Theme.GLYPH, dp(18f))
-        drawButton(c, pauseBtn, if (isZen) "NEW" else "PAUSE", theme.panel, theme.text, dp(18f))
-        drawButton(c, restartBtn, "RESTART", theme.panel, theme.text, dp(18f))
-        if (tip == Tip.WINS && boardActive()) drawWinsTip(c, w - dp(34f), gameWins.bottom - dp(6f))
-
-        if (state == State.PLAYING && b.count == 0 && flyers.isEmpty()) win(now)
-        if (isTimer && clock.running && remaining() == 0L) timeUp(now)
-
-        val asking = confirm
-        if (asking != null) drawConfirm(c, asking)
-        else if (state == State.WON || state == State.LOST) drawOverlay(c, now)
-        else if (state == State.PLAYING && paused) drawPaused(c)
-        if (state == State.PLAYING && menuOpen) drawDropdown(c)
+    private fun drawCubes(c: Canvas, now: Long, dt: Float) {
+        cubeFlyers.removeAll { now - it.start > CubeScene.FLY_MS }
+        // Hidden while the game is paused, like every board.
+        if (state == State.PLAYING && (paused || confirm != null)) return
+        scene.animate(now, dt * 1000)
+        val t = (now - shakeStart) / 350f
+        val p = 0.5f + 0.5f * sin((now - hintStart) / 180f)
+        val marks = CubeScene.Marks(
+            shakeId, if (t < 1f) 0.18f * sin(t * PI.toFloat()) else 0f,
+            if (now - flashStart < 650) flashIds else emptySet(), hintId
+        )
+        val appear = easeOutBack(((now - levelStart) / 400f).coerceIn(0f, 1f))
+        c.save()
+        c.clipRect(playArea)
+        c.scale(appear, appear, playArea.centerX(), playArea.centerY())
+        scene.draw(c, now, dp(1f), cubeFlyers, marks, theme.danger, shade(Color.WHITE, 0.55f + 0.45f * p))
+        // Rings, because the cubes of a large model are small, and the one in the way can be on the far side.
+        for (q in cubes?.cubes().orEmpty()) {
+            val hint = q.id == hintId
+            if (!hint && q.id !in marks.blockers) continue
+            val at = scene.at(q)
+            val r = max(dp(20f), scene.width * 0.95f) + if (hint) dp(4f) * p else 0f
+            for (outline in booleanArrayOf(true, false)) {
+                stroke.color = if (outline) Theme.GLYPH else if (hint) Color.WHITE else theme.danger
+                stroke.strokeWidth = dp(if (outline) 6f else 3f)
+                c.drawCircle(at.x, at.y, r, stroke)
+            }
+        }
+        c.restore()
     }
 
     /** The time left, and what a wrong tap has just cost. */
@@ -3236,7 +3466,7 @@ class GameView(context: Context) : View(context) {
         c.drawCircle(x, y, dp(8f), stroke)
         c.drawLine(x + dp(6f), y + dp(6f), x + dp(11f), y + dp(11f), stroke)
         c.drawLine(x - dp(3.5f), y, x + dp(3.5f), y, stroke)
-        if (camera.zoom == 1f) c.drawLine(x, y - dp(3.5f), x, y + dp(3.5f), stroke)
+        if (!zoomedIn) c.drawLine(x, y - dp(3.5f), x, y + dp(3.5f), stroke)
     }
 
     /** Dims the screen and draws an empty menu panel. */
@@ -3490,7 +3720,7 @@ class GameView(context: Context) : View(context) {
         c.translate(0f, lift)
         val alpha = (255 * t).toInt()
 
-        tmpRect.set(w / 2f - dp(150f), h / 2f - dp(if (state == State.LOST) lostTop() else if (isPicture) 262f else if (newTrophy != null) 206f else 140f), w / 2f + dp(150f), h / 2f + dp(208f))
+        tmpRect.set(w / 2f - dp(150f), h / 2f - dp(if (state == State.LOST) lostTop() else if (isPicture || isCube) 262f else if (newTrophy != null) 206f else 140f), w / 2f + dp(150f), h / 2f + dp(208f))
         fill.color = theme.panel
         fill.alpha = alpha
         c.drawRoundRect(tmpRect, dp(24f), dp(24f), fill)
@@ -3502,16 +3732,20 @@ class GameView(context: Context) : View(context) {
             text.color = theme.goldText; text.alpha = alpha
             newTrophy?.let { drawTrophy(c, w / 2f, h / 2f - dp(152f), dp(30f), it, alpha) }
             fitText(wonTitle(), dp(270f))
-            drawCentered(c, wonTitle(), w / 2f, h / 2f - dp(if (isPicture) 230f else 92f))
+            drawCentered(c, wonTitle(), w / 2f, h / 2f - dp(if (isPicture || isCube) 230f else 92f))
             if (isPicture) {
                 tmpRect.set(w / 2f - dp(110f), h / 2f - dp(204f), w / 2f + dp(110f), h / 2f - dp(44f))
                 drawPicture(c, Modes.picture(level), tmpRect, alpha = alpha)
+            } else if (isCube && t > 0.6f) {
+                showcase.layout(RectF(w / 2f - dp(130f), h / 2f - dp(208f), w / 2f + dp(130f), h / 2f - dp(40f)))
+                showcase.stand((now - stateChangedAt) / 1500f - 0.6f)
+                showcase.draw(c, now, dp(1f), arrows = false)
             }
             text.color = theme.muted; text.alpha = alpha; text.textSize = dp(15f)
             drawCentered(
                 c, when {
                     newTrophy != null -> Daily.month(Daily.day(level)).let { "${dailyLog.countIn(it)} puzzles in ${Daily.monthName(it)}" }
-                    isPicture -> ""
+                    isPicture || isCube -> ""
                     isTimer -> "Timer  ·  ${Tier.of(level).label}"
                     isZen -> "Zen"
                     heartEarned -> "Use it when you run out in a level"
@@ -3539,6 +3773,7 @@ class GameView(context: Context) : View(context) {
             else if (isZen) ""
             else if (isTimer) "${remainingText()} left"
             else if (isPicture) (if (pictureAdded) "New in your album  ·  " else "") + albumLabel()
+            else if (isCube) "${levelName()}  ·  ${cubesLabel()}"
             else if (isStrict) if (heartEarned) "You have ${heartsHeld()}" else strictProgress()
             else if (newBest) "NEW PERSONAL BEST  ${timeText(tenths = true)}"
             else "${timeText(tenths = true)}  ·  ${bestText(Tier.of(level))}"
@@ -3549,7 +3784,7 @@ class GameView(context: Context) : View(context) {
             drawCentered(c, "TIME'S UP", w / 2f, h / 2f - dp(92f))
             drawClock(c, w / 2f, h / 2f - dp(26f), dp(24f), theme.danger, alpha)
             text.color = theme.muted; text.alpha = alpha; text.textSize = dp(15f)
-            val left = board?.count ?: 0
+            val left = piecesLeft
             drawCentered(c, if (left == 1) "Only 1 piece left" else "$left pieces left", w / 2f, h / 2f + dp(32f))
         } else if (isStrict) {
             text.color = theme.danger; text.alpha = alpha
@@ -3577,6 +3812,7 @@ class GameView(context: Context) : View(context) {
             state == State.LOST -> "TRY AGAIN"
             isDaily -> "DONE"
             isPicture -> if (nextBoard() > 0) "NEXT PICTURE" else "ALBUM"
+            isCube -> if (nextBoard() > 0) "NEXT PUZZLE" else "3D PUZZLES"
             isMode -> "NEXT BOARD"
             level < TOTAL -> "NEXT LEVEL"
             else -> "PLAY AGAIN"
