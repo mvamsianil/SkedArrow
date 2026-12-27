@@ -11,7 +11,7 @@ Skedarrow: Arrow Puzzle
 ## Short description (80)
 
 ```
-Find the clear path and tap arrows off the board. 5,000 levels, plays offline.
+Tap arrows off the board and take 3D models apart. 6,000 levels, plays offline.
 ```
 
 ## Full description (4,000)
@@ -20,6 +20,9 @@ Find the clear path and tap arrows off the board. 5,000 levels, plays offline.
 Every arrow wants to fly. But only if its path is clear.
 
 Tap an arrow and it shoots off the board in the direction it points. Paper planes can even jump over a piece in their way. If another arrow is in the way, you lose a heart. Find the right order, clear the board and earn three stars.
+
+TAKE 3D PUZZLES APART
+Turn a rocket, a castle or a dinosaur with your finger and send its cubes flying, one by one. There are 1,000 3D puzzles built from 50 models. They start small and grow to more than 1,000 cubes.
 
 5,000 LEVELS, SIX DIFFICULTIES
 From quick Easy boards to Super Extreme ones, packed with blocks and planes and played with a single life. The difficulty is mixed, so you never know what comes next.
@@ -47,7 +50,7 @@ Night, Light, Ocean, Forest, Sunset, Candy, Midnight and a colour-blind one.
 
 MADE TO BE COMFORTABLE
 • Hold an arrow to see its path before you commit
-• Zoom in on the big boards
+• Zoom in on big boards and 3D models
 • Hints when you're stuck
 • Works with TalkBack
 • Turn sound and vibration off separately
@@ -64,8 +67,10 @@ Find the clear path. Let it fly.
 |---|---|
 | App icon | `docs/icon-512.png` |
 | Feature graphic | `docs/store/feature-graphic.png` |
-| Phone screenshots | `docs/store/phone-1` to `phone-8` |
+| Phone screenshots, in this order | `docs/store/phone-1` to `phone-8` |
 | 7-inch and 10-inch tablet screenshots | `docs/store/tablet-1` to `tablet-4` |
+
+Open `docs/store/index.html` in a browser to see all of it together and copy each text with one click. If you change a text here, change it there too.
 
 ## Other fields
 

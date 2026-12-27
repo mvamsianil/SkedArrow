@@ -2,7 +2,7 @@
 
 # Skedarrow
 
-![Version](https://img.shields.io/badge/version-6.0.0-4ECDC4)
+![Version](https://img.shields.io/badge/version-6.0.1-4ECDC4)
 ![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-FFD166)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.3.0-9B8CFF)
 
@@ -10,7 +10,7 @@ A minimalistic, completely free to play arrow puzzle game for Android. Tap an ar
 
 <br clear="left">
 
-**Current version: 6.0.0** · [Download the APK](releases/Skedarrow.v6.0.0.apk) · Developer: **Vamsi** ([mvamsianil@gmail.com](mailto:mvamsianil@gmail.com))
+**Current version: 6.0.1** · [Download the APK](releases/Skedarrow.v6.0.1.apk) · Developer: **Vamsi** ([mvamsianil@gmail.com](mailto:mvamsianil@gmail.com))
 
 ---
 
@@ -231,13 +231,13 @@ releases/                 # Prebuilt APKs, one per version: Skedarrow.v<version>
 
 ## Install the APK
 
-1. Download [`releases/Skedarrow.v6.0.0.apk`](releases/Skedarrow.v6.0.0.apk) to your Android phone (Android 8.0 or later).
+1. Download [`releases/Skedarrow.v6.0.1.apk`](releases/Skedarrow.v6.0.1.apk) to your Android phone (Android 8.0 or later).
 2. Open it and allow **Install unknown apps** for your browser or file manager when asked.
 
 Or install it from a computer with USB debugging turned on:
 
 ```bash
-adb install releases/Skedarrow.v6.0.0.apk
+adb install releases/Skedarrow.v6.0.1.apk
 ```
 
 > Skedarrow installs next to Fly Arrow (3.3.1 and earlier), because it has a new app ID. Progress doesn't carry over, and you can uninstall Fly Arrow whenever you like.
@@ -321,7 +321,7 @@ sdk.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk
 
 | Setting | Where | Default |
 |---|---|---|
-| App version | `appVersion` in `app/build.gradle.kts` (also sets the APK file name) | `6.0.0` |
+| App version | `appVersion` in `app/build.gradle.kts` (also sets the APK file name) | `6.0.1` |
 | Version code | `appVersionCode` in `app/build.gradle.kts` (+1 on every release) | `37` |
 | Number of levels | `TOTAL_LEVELS` in `Board.kt`. Don't change the first 500 (`LevelPlan.CORE`): the daily puzzles use them | 5000 |
 | Board size, hearts and hints per tier | `Tier` in `Board.kt` | see [Difficulty tiers](#difficulty-tiers) |
@@ -367,6 +367,11 @@ YYYY-MM-DD: Commit Details: v<version> - <summary>
 For example: `2026-12-22: Commit Details: v1.1.0 - Developer credits, PNG launcher icons, versioned APK naming`
 
 ## Changelog
+
+### 6.0.1 (2026-12-27)
+
+- The Google Play page is up to date with the 3D puzzles: new text, banner, and phone and tablet screenshots. `docs/store/index.html` shows it all together.
+- The game itself is the same as 6.0.0.
 
 ### 6.0.0 (2026-12-27)
 - **3D puzzles,** a new mode with 1,000 levels. Turn a model made of cubes, find the ones whose way out is clear and take it apart. There are 50 models, from a rocket to a dinosaur, and they grow from 60 to about 1,000 cubes.
